@@ -1,0 +1,581 @@
+import {
+  deleteNote,
+  deleteTodo,
+  getAllCategories,
+  getAllGoals,
+  getAllNotes,
+  getAllSessions,
+  getAllTodos,
+  saveCategory,
+  saveGoal,
+  saveNote,
+  saveTodo,
+  toggleGoalCurrent,
+} from './db.js?v=10';
+import { formatDuration } from './time.js?v=10';
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function initDashboard({ onGoalsChanged }) {
+  const goalsTree = document.getElementById('goals-tree');
+  const addGoalBtn = document.getElementById('add-goal-btn');
+  const addCategoryBtn = document.getElementById('add-category-btn');
+  const sidebarAddCategoryBtn = document.getElementById('sidebar-add-category-btn');
+
+  const expandedCategoryIds = new Set();
+
+  const statsList = document.getElementById('current-goals-stats');
+  const todoForm = document.getElementById('todo-form');
+  const todoInput = document.getElementById('todo-input');
+  const todoList = document.getElementById('todo-list');
+
+  // Home Dashboard vs Note Editor
+  const dashboardCards = document.getElementById('home-dashboard-cards');
+  const noteEditorView = document.getElementById('note-editor-view');
+  const noteBreadcrumbs = document.getElementById('note-breadcrumbs');
+  const noteBackHomeBtn = document.getElementById('note-back-home-btn');
+  const noteTitleInput = document.getElementById('note-title-input');
+  const noteBodyInput = document.getElementById('note-body-input');
+  const addSubnoteBtn = document.getElementById('add-subnote-btn');
+  const subnotesList = document.getElementById('subnotes-list');
+
+  let noteStack = []; // [{ kind: 'goal' | 'note', id: string }]
+
+  // Category Modal
+  const catModal = document.getElementById('category-modal');
+  const catForm = document.getElementById('category-form');
+  const catNameInput = document.getElementById('category-name-input');
+  const catNameError = document.getElementById('category-name-error');
+  const catCloseBtn = document.getElementById('category-close-btn');
+  const catCancelBtn = document.getElementById('category-cancel-btn');
+
+  // Goal Modal
+  const goalModal = document.getElementById('goal-modal');
+  const goalForm = document.getElementById('goal-form');
+  const goalNameInput = document.getElementById('goal-name-input');
+  const goalNameError = document.getElementById('goal-name-error');
+  const goalCategoriesList = document.getElementById('goal-categories-list');
+  const goalCurrentInput = document.getElementById('goal-current-input');
+  const goalCloseBtn = document.getElementById('goal-close-btn');
+  const goalCancelBtn = document.getElementById('goal-cancel-btn');
+
+  function openCategoryModal() {
+    catNameInput.value = '';
+    catNameError.hidden = true;
+    catModal.showModal();
+    catNameInput.focus();
+  }
+
+  function closeCategoryModal() {
+    if (catModal.open) catModal.close();
+  }
+
+  addCategoryBtn.addEventListener('click', openCategoryModal);
+  sidebarAddCategoryBtn.addEventListener('click', openCategoryModal);
+  catCloseBtn.addEventListener('click', closeCategoryModal);
+  catCancelBtn.addEventListener('click', closeCategoryModal);
+  catModal.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    closeCategoryModal();
+  });
+
+  catForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = catNameInput.value.trim();
+    if (!name) {
+      catNameError.hidden = false;
+      catNameInput.focus();
+      return;
+    }
+    await saveCategory({
+      id: crypto.randomUUID(),
+      name,
+      createdAt: Date.now(),
+    });
+    closeCategoryModal();
+    await render();
+  });
+
+  async function openGoalModal(preselectedCategoryId = null) {
+    const categories = await getAllCategories();
+    goalNameInput.value = '';
+    goalNameError.hidden = true;
+    goalCurrentInput.checked = false;
+    goalCategoriesList.innerHTML = '';
+
+    if (categories.length === 0) {
+      const hint = document.createElement('p');
+      hint.className = 'empty-hint';
+      hint.textContent = 'No categories yet. You can still add a goal or create a category first.';
+      goalCategoriesList.appendChild(hint);
+    } else {
+      for (const cat of categories) {
+        const label = document.createElement('label');
+        label.className = 'checkbox-row';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = cat.id;
+        cb.checked = cat.id === preselectedCategoryId;
+        const span = document.createElement('span');
+        span.textContent = cat.name;
+        label.append(cb, span);
+        goalCategoriesList.appendChild(label);
+      }
+    }
+
+    goalModal.showModal();
+    goalNameInput.focus();
+  }
+
+  function closeGoalModal() {
+    if (goalModal.open) goalModal.close();
+  }
+
+  addGoalBtn.addEventListener('click', () => openGoalModal(null));
+  goalCloseBtn.addEventListener('click', closeGoalModal);
+  goalCancelBtn.addEventListener('click', closeGoalModal);
+  goalModal.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    closeGoalModal();
+  });
+
+  goalForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = goalNameInput.value.trim();
+    if (!name) {
+      goalNameError.hidden = false;
+      goalNameInput.focus();
+      return;
+    }
+    const checkedBoxes = goalCategoriesList.querySelectorAll('input[type="checkbox"]:checked');
+    const categoryIds = Array.from(checkedBoxes).map((cb) => cb.value);
+
+    await saveGoal({
+      id: crypto.randomUUID(),
+      name,
+      content: '',
+      categoryIds,
+      isCurrent: goalCurrentInput.checked,
+      createdAt: Date.now(),
+    });
+    for (const cid of categoryIds) {
+      expandedCategoryIds.add(cid);
+    }
+    closeGoalModal();
+    await render();
+    onGoalsChanged();
+  });
+
+  todoForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = todoInput.value.trim();
+    if (!text) return;
+    await saveTodo({
+      id: crypto.randomUUID(),
+      text,
+      done: false,
+      createdAt: Date.now(),
+    });
+    todoInput.value = '';
+    await renderTodos();
+  });
+
+  function closeNoteEditor() {
+    noteStack = [];
+    noteEditorView.hidden = true;
+    dashboardCards.hidden = false;
+    renderGoalsTree();
+  }
+
+  noteBackHomeBtn.addEventListener('click', closeNoteEditor);
+
+  async function openGoalNote(goalId) {
+    noteStack = [{ kind: 'goal', id: goalId }];
+    await renderNoteEditor();
+    await renderGoalsTree();
+  }
+
+  async function renderNoteEditor() {
+    if (noteStack.length === 0) {
+      noteEditorView.hidden = true;
+      dashboardCards.hidden = false;
+      return;
+    }
+
+    const [goals, notes] = await Promise.all([getAllGoals(), getAllNotes()]);
+    const goalMap = new Map(goals.map((g) => [g.id, g]));
+    const noteMap = new Map(notes.map((n) => [n.id, n]));
+
+    // Validate stack
+    const validStack = [];
+    for (const entry of noteStack) {
+      const obj = entry.kind === 'goal' ? goalMap.get(entry.id) : noteMap.get(entry.id);
+      if (!obj) break;
+      validStack.push({ ...entry, obj });
+    }
+
+    if (validStack.length === 0) {
+      closeNoteEditor();
+      return;
+    }
+    noteStack = validStack.map(({ kind, id }) => ({ kind, id }));
+
+    dashboardCards.hidden = true;
+    noteEditorView.hidden = false;
+
+    const current = validStack[validStack.length - 1];
+    const currentId = current.id;
+
+    // Breadcrumbs
+    noteBreadcrumbs.innerHTML = '';
+    const homeCrumb = document.createElement('button');
+    homeCrumb.type = 'button';
+    homeCrumb.className = 'note-crumb-btn';
+    homeCrumb.textContent = 'Home';
+    homeCrumb.addEventListener('click', closeNoteEditor);
+    noteBreadcrumbs.appendChild(homeCrumb);
+
+    validStack.forEach((entry, idx) => {
+      const sep = document.createElement('span');
+      sep.className = 'note-crumb-sep';
+      sep.textContent = '›';
+      noteBreadcrumbs.appendChild(sep);
+
+      const crumb = document.createElement('button');
+      crumb.type = 'button';
+      crumb.className = 'note-crumb-btn';
+      if (idx === validStack.length - 1) crumb.classList.add('is-current');
+      crumb.textContent = entry.kind === 'goal' ? entry.obj.name : entry.obj.title || 'Untitled';
+      crumb.addEventListener('click', async () => {
+        noteStack = noteStack.slice(0, idx + 1);
+        await renderNoteEditor();
+      });
+      noteBreadcrumbs.appendChild(crumb);
+    });
+
+    noteTitleInput.value = current.kind === 'goal' ? current.obj.name : current.obj.title || '';
+    noteBodyInput.value = current.obj.content || '';
+
+    // Sub-notes inside this note
+    const children = notes.filter((n) => n.parentId === currentId);
+    subnotesList.innerHTML = '';
+    if (children.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'subnote-empty';
+      empty.textContent = 'No notes inside yet. Click + to add one.';
+      subnotesList.appendChild(empty);
+    } else {
+      for (const child of children) {
+        const li = document.createElement('li');
+        li.className = 'subnote-row';
+
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'subnote-open-btn';
+        openBtn.innerHTML = '<span aria-hidden="true">📄</span>';
+        const titleSpan = document.createElement('span');
+        titleSpan.textContent = child.title || 'Untitled';
+        openBtn.appendChild(titleSpan);
+        openBtn.addEventListener('click', async () => {
+          noteStack.push({ kind: 'note', id: child.id });
+          await renderNoteEditor();
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'todo-del-btn habit-ev-del';
+        delBtn.textContent = '×';
+        delBtn.title = 'Delete note';
+        delBtn.setAttribute('aria-label', 'Delete note');
+        delBtn.addEventListener('click', async () => {
+          await deleteNote(child.id);
+          await renderNoteEditor();
+        });
+
+        li.append(openBtn, delBtn);
+        subnotesList.appendChild(li);
+      }
+    }
+  }
+
+  async function saveCurrentNoteEdits() {
+    if (noteStack.length === 0) return;
+    const top = noteStack[noteStack.length - 1];
+    if (top.kind === 'goal') {
+      const goals = await getAllGoals();
+      const g = goals.find((item) => item.id === top.id);
+      if (!g) return;
+      const newName = noteTitleInput.value.trim() || g.name;
+      await saveGoal({ ...g, name: newName, content: noteBodyInput.value });
+      await renderGoalsTree();
+      await renderStats();
+      onGoalsChanged();
+    } else {
+      const notes = await getAllNotes();
+      const n = notes.find((item) => item.id === top.id);
+      if (!n) return;
+      await saveNote({
+        ...n,
+        title: noteTitleInput.value.trim() || 'Untitled',
+        content: noteBodyInput.value,
+      });
+    }
+    const lastCrumb = noteBreadcrumbs.querySelector('.note-crumb-btn.is-current');
+    if (lastCrumb) {
+      lastCrumb.textContent = noteTitleInput.value.trim() || 'Untitled';
+    }
+  }
+
+  noteTitleInput.addEventListener('input', saveCurrentNoteEdits);
+  noteBodyInput.addEventListener('input', saveCurrentNoteEdits);
+
+  addSubnoteBtn.addEventListener('click', async () => {
+    if (noteStack.length === 0) return;
+    const parent = noteStack[noteStack.length - 1];
+    const newNote = {
+      id: crypto.randomUUID(),
+      parentId: parent.id,
+      title: 'Untitled',
+      content: '',
+      createdAt: Date.now(),
+    };
+    await saveNote(newNote);
+    noteStack.push({ kind: 'note', id: newNote.id });
+    await renderNoteEditor();
+    noteTitleInput.focus();
+    noteTitleInput.select();
+  });
+
+  async function renderGoalsTree() {
+    const [categories, goals] = await Promise.all([getAllCategories(), getAllGoals()]);
+    goalsTree.innerHTML = '';
+
+    if (categories.length === 0 && goals.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'sidebar-empty';
+      empty.textContent = 'Add a category or goal below.';
+      goalsTree.appendChild(empty);
+      return;
+    }
+
+    const activeGoalId = noteStack.length > 0 && noteStack[0].kind === 'goal' ? noteStack[0].id : null;
+
+    function createGoalRow(goal) {
+      const item = document.createElement('div');
+      item.className = 'goal-item';
+      if (goal.id === activeGoalId) item.classList.add('is-open');
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'goal-item-name';
+      nameSpan.textContent = goal.name;
+
+      const pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.className = 'goal-pin-btn';
+      if (goal.isCurrent) pinBtn.classList.add('is-active');
+      pinBtn.title = goal.isCurrent ? 'Remove from current goals' : 'Mark as current goal';
+      pinBtn.setAttribute('aria-label', pinBtn.title);
+      pinBtn.textContent = goal.isCurrent ? '★' : '☆';
+      pinBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await toggleGoalCurrent(goal.id);
+        await render();
+      });
+
+      item.addEventListener('click', () => openGoalNote(goal.id));
+      item.append(nameSpan, pinBtn);
+      return item;
+    }
+
+    for (const cat of categories) {
+      const group = document.createElement('div');
+      group.className = 'goal-category-group';
+
+      const isExpanded = expandedCategoryIds.has(cat.id);
+
+      const row = document.createElement('div');
+      row.className = 'category-row';
+      row.setAttribute('role', 'button');
+      row.tabIndex = 0;
+      row.setAttribute('aria-expanded', String(isExpanded));
+
+      const leftGroup = document.createElement('div');
+      leftGroup.className = 'category-left';
+
+      const expandBtn = document.createElement('span');
+      expandBtn.className = 'category-expand-btn';
+      if (isExpanded) expandBtn.classList.add('is-expanded');
+      expandBtn.textContent = '▾';
+      expandBtn.setAttribute('aria-hidden', 'true');
+
+      const title = document.createElement('span');
+      title.className = 'category-name';
+      title.textContent = cat.name;
+
+      leftGroup.append(expandBtn, title);
+
+      const plusBtn = document.createElement('button');
+      plusBtn.type = 'button';
+      plusBtn.className = 'category-add-btn';
+      plusBtn.textContent = '+';
+      plusBtn.title = `Add goal to ${cat.name}`;
+      plusBtn.setAttribute('aria-label', `Add goal to ${cat.name}`);
+      plusBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openGoalModal(cat.id);
+      });
+
+      function toggleCategory() {
+        if (expandedCategoryIds.has(cat.id)) {
+          expandedCategoryIds.delete(cat.id);
+        } else {
+          expandedCategoryIds.add(cat.id);
+        }
+        renderGoalsTree();
+      }
+
+      row.addEventListener('click', toggleCategory);
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleCategory();
+        }
+      });
+
+      row.append(leftGroup, plusBtn);
+      group.appendChild(row);
+
+      const catGoals = goals.filter((g) => Array.isArray(g.categoryIds) && g.categoryIds.includes(cat.id));
+      if (isExpanded && catGoals.length > 0) {
+        const list = document.createElement('div');
+        list.className = 'category-goals';
+        for (const g of catGoals) {
+          list.appendChild(createGoalRow(g));
+        }
+        group.appendChild(list);
+      }
+
+      goalsTree.appendChild(group);
+    }
+
+    const uncategorized = goals.filter((g) => !Array.isArray(g.categoryIds) || g.categoryIds.length === 0);
+    if (uncategorized.length > 0) {
+      const group = document.createElement('div');
+      group.className = 'goal-category-group';
+      const row = document.createElement('div');
+      row.className = 'category-row';
+      const title = document.createElement('span');
+      title.className = 'category-name';
+      title.textContent = 'General';
+      row.appendChild(title);
+      group.appendChild(row);
+
+      const list = document.createElement('div');
+      list.className = 'category-goals';
+      for (const g of uncategorized) {
+        list.appendChild(createGoalRow(g));
+      }
+      group.appendChild(list);
+      goalsTree.appendChild(group);
+    }
+  }
+
+  async function renderStats() {
+    const [goals, sessions] = await Promise.all([getAllGoals(), getAllSessions()]);
+    const currentGoals = goals.filter((g) => g.isCurrent);
+    statsList.innerHTML = '';
+
+    if (currentGoals.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'stats-empty';
+      empty.textContent = 'Star (☆) any goal in the sidebar to track it here.';
+      statsList.appendChild(empty);
+      return;
+    }
+
+    const cutoff = Date.now() - SEVEN_DAYS_MS;
+    const recentSessions = sessions.filter((s) => s.endTime >= cutoff);
+
+    for (const goal of currentGoals) {
+      let totalMs = 0;
+      const goalNameLower = goal.name.trim().toLowerCase();
+      for (const s of recentSessions) {
+        const matchesId = s.goalId && s.goalId === goal.id;
+        const matchesName = !s.goalId && s.name.trim().toLowerCase() === goalNameLower;
+        if (matchesId || matchesName) {
+          totalMs += Math.max(0, s.endTime - s.startTime);
+        }
+      }
+
+      const li = document.createElement('li');
+      li.className = 'stats-row';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'stats-goal-name';
+      nameEl.textContent = goal.name;
+
+      const timeEl = document.createElement('span');
+      timeEl.className = 'stats-goal-time';
+      timeEl.textContent = totalMs > 0 ? formatDuration(totalMs) : '0m';
+
+      li.append(nameEl, timeEl);
+      statsList.appendChild(li);
+    }
+  }
+
+  async function renderTodos() {
+    const todos = await getAllTodos();
+    todoList.innerHTML = '';
+
+    if (todos.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'todo-empty';
+      empty.textContent = 'No tasks yet.';
+      todoList.appendChild(empty);
+      return;
+    }
+
+    for (const todo of todos) {
+      const li = document.createElement('li');
+      li.className = 'todo-item';
+      if (todo.done) li.classList.add('is-done');
+
+      const label = document.createElement('label');
+      label.className = 'todo-label';
+
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = Boolean(todo.done);
+      cb.addEventListener('change', async () => {
+        await saveTodo({ ...todo, done: cb.checked });
+        await renderTodos();
+      });
+
+      const textSpan = document.createElement('span');
+      textSpan.className = 'todo-text';
+      textSpan.textContent = todo.text;
+
+      label.append(cb, textSpan);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'todo-del-btn';
+      delBtn.textContent = '×';
+      delBtn.title = 'Delete task';
+      delBtn.setAttribute('aria-label', 'Delete task');
+      delBtn.addEventListener('click', async () => {
+        await deleteTodo(todo.id);
+        await renderTodos();
+      });
+
+      li.append(label, delBtn);
+      todoList.appendChild(li);
+    }
+  }
+
+  async function render() {
+    await Promise.all([renderGoalsTree(), renderStats(), renderTodos()]);
+  }
+
+  return { render, renderStats, closeNoteEditor };
+}

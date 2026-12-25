@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Log book</title>
+  <link rel="stylesheet" href="styles.css?v=10" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button type="button" id="brand-home-btn" class="brand" aria-label="Log book home">
+        <svg class="brand-tape-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" stroke="currentColor" stroke-width="1.8" />
+          <circle cx="8" cy="11.5" r="2.2" stroke="currentColor" stroke-width="1.6" />
+          <circle cx="16" cy="11.5" r="2.2" stroke="currentColor" stroke-width="1.6" />
+          <path d="M10.2 11.5h3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          <path d="M6.5 18.5l1.2-3h8.6l1.2 3" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+        </svg>
+        <span class="brand-text">Log book</span>
+      </button>
+
+      <div class="profile-wrap">
+        <button
+          type="button"
+          id="profile-btn"
+          class="profile-btn"
+          aria-label="Profile and theme settings"
+          aria-expanded="false"
+          aria-haspopup="true"
+        >
+          <svg class="profile-avatar" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="8.5" r="3.75" fill="currentColor" />
+            <path d="M5 19.25c0-3.2 3.13-5.25 7-5.25s7 2.05 7 5.25" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <div id="profile-menu" class="profile-menu" role="menu" hidden>
+          <div class="profile-menu-row">
+            <span class="profile-menu-label">Dark mode</span>
+            <button
+              type="button"
+              id="theme-toggle"
+              class="theme-switch"
+              role="switch"
+              aria-checked="false"
+              aria-label="Toggle dark mode"
+            >
+              <span class="theme-switch-thumb"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- PAGE 1: HOME -->
+    <section id="view-home" class="page sessions-layout" aria-labelledby="home-heading">
+      <h1 id="home-heading" class="visually-hidden">Home</h1>
+
+      <!-- Left: Goals Sidebar -->
+      <aside class="goals-sidebar" aria-label="Goals">
+        <div class="sidebar-header">
+          <h2 class="sidebar-title">Goals</h2>
+          <button type="button" id="sidebar-add-category-btn" class="sidebar-header-add-btn" title="Add category" aria-label="Add category">+</button>
+        </div>
+
+        <div id="goals-tree" class="goals-tree"></div>
+
+        <div class="sidebar-footer">
+          <button type="button" id="add-goal-btn" class="sidebar-action-btn">+ Add goal</button>
+          <button type="button" id="add-category-btn" class="sidebar-action-btn">+ Add category</button>
+        </div>
+      </aside>
+
+      <!-- Center: Suggestion, Stats, To-do List (or Open Goal Note) -->
+      <div class="sessions-center">
+        <div id="home-dashboard-cards" class="home-dashboard-cards">
+          <section class="dash-card suggestion-card" aria-labelledby="suggestion-title">
+            <div class="dash-card-header">
+              <h2 id="suggestion-title" class="dash-card-title">Suggestion for current task</h2>
+            </div>
+            <p class="dash-card-placeholder">Task suggestions will appear here.</p>
+          </section>
+
+          <div class="center-columns">
+            <section class="dash-card stats-card" aria-labelledby="stats-title">
+              <div class="dash-card-header">
+                <h2 id="stats-title" class="dash-card-title">Stats</h2>
+                <span class="dash-card-meta">Last 7 days</span>
+              </div>
+              <div class="stats-subhead">Current goals</div>
+              <ul id="current-goals-stats" class="stats-list"></ul>
+            </section>
+
+            <section class="dash-card todo-card" aria-labelledby="todo-title">
+              <div class="dash-card-header">
+                <h2 id="todo-title" class="dash-card-title">To do list</h2>
+              </div>
+              <form id="todo-form" class="todo-form">
+                <input type="text" id="todo-input" placeholder="Add a task..." autocomplete="off" />
+                <button type="submit" class="btn btn-secondary btn-sm">Add</button>
+              </form>
+              <ul id="todo-list" class="todo-list"></ul>
+            </section>
+          </div>
+        </div>
+
+        <!-- Goal / Nested Note Editor View -->
+        <section id="note-editor-view" class="dash-card note-editor-card" hidden aria-label="Note editor">
+          <div class="note-topbar">
+            <div id="note-breadcrumbs" class="note-breadcrumbs"></div>
+            <button type="button" id="note-back-home-btn" class="btn btn-ghost btn-sm">Close</button>
+          </div>
+
+          <input type="text" id="note-title-input" class="note-title-input" placeholder="Untitled" autocomplete="off" />
+          <textarea id="note-body-input" class="note-body-input" rows="8" placeholder="Write your notes here..."></textarea>
+
+          <div class="subnotes-section">
+            <div class="subnotes-header">
+              <span class="subnotes-label">Notes</span>
+              <button type="button" id="add-subnote-btn" class="subnotes-add-btn" title="Add note inside this note" aria-label="Add note inside this note">+</button>
+            </div>
+            <ul id="subnotes-list" class="subnotes-list"></ul>
+          </div>
+        </section>
+      </div>
+
+      <!-- Top-Right: Start Session Block -->
+      <aside class="session-rail" aria-label="Session timer">
+        <div id="session-idle" class="session-box">
+          <div class="session-hero-badge">Ready to focus</div>
+          <h2 class="session-box-title">Start a new work session</h2>
+          <p class="session-box-sub">Track your time accurately. Your timer stays in sync even if you refresh.</p>
+          <button type="button" id="start-btn" class="btn btn-primary btn-block">Start session</button>
+        </div>
+
+        <div id="session-running" class="session-box" hidden>
+          <div id="running-status-pill" class="live-pill"><span class="live-dot" aria-hidden="true"></span>Session in progress</div>
+          <div class="timer-display" id="timer-display" aria-live="off">00:00:00</div>
+          <p class="timer-meta" id="timer-started-at"></p>
+          <div class="running-actions">
+            <button type="button" id="break-btn" class="btn btn-secondary">Break</button>
+            <button type="button" id="end-break-btn" class="btn btn-break" hidden>End break</button>
+            <button type="button" id="interruption-btn" class="btn btn-secondary">Interruption</button>
+            <button type="button" id="end-interruption-btn" class="btn btn-interruption" hidden>End interruption</button>
+            <button type="button" id="stop-btn" class="btn btn-danger btn-block">Stop</button>
+          </div>
+        </div>
+
+        <div id="session-unsaved-notice" class="session-box" hidden>
+          <div class="session-hero-badge">Unsaved session</div>
+          <p class="session-box-sub">You have a stopped session waiting to be saved.</p>
+          <button type="button" id="reopen-save-modal-btn" class="btn btn-primary btn-block">Save or discard</button>
+        </div>
+
+        <!-- Days Without Incident Block -->
+        <section class="dash-card incident-card" aria-labelledby="incident-title">
+          <div class="dash-card-header">
+            <h2 id="incident-title" class="dash-card-title">Days without incident</h2>
+          </div>
+          <ul id="days-without-incident-list" class="incident-list"></ul>
+        </section>
+      </aside>
+    </section>
+
+    <!-- PAGE 2: CALENDAR -->
+    <section id="view-calendar" class="page calendar-container" aria-labelledby="calendar-range-label" hidden>
+      <div class="calendar-toolbar">
+        <div class="calendar-nav-group">
+          <button type="button" id="today-btn" class="btn btn-secondary">Today</button>
+          <div class="calendar-arrows">
+            <button type="button" id="prev-btn" class="btn btn-secondary btn-icon" aria-label="Previous">&#8249;</button>
+            <button type="button" id="next-btn" class="btn btn-secondary btn-icon" aria-label="Next">&#8250;</button>
+          </div>
+          <h1 id="calendar-range-label" class="calendar-title"></h1>
+        </div>
+
+        <div class="view-switcher" role="group" aria-label="Calendar view">
+          <button type="button" class="view-btn" data-cal-view="day">Day</button>
+          <button type="button" class="view-btn active" data-cal-view="week" aria-pressed="true">Week</button>
+          <button type="button" class="view-btn" data-cal-view="month">Month</button>
+          <button type="button" class="view-btn" data-cal-view="year">Year</button>
+        </div>
+      </div>
+
+      <div id="calendar-viewport" class="calendar-viewport"></div>
+    </section>
+
+    <!-- PAGE 3: SCHEDULE -->
+    <section id="view-schedule" class="page calendar-container" aria-labelledby="schedule-range-label" hidden>
+      <div class="calendar-toolbar">
+        <div class="calendar-nav-group">
+          <button type="button" id="sched-today-btn" class="btn btn-secondary">Today</button>
+          <div class="calendar-arrows">
+            <button type="button" id="sched-prev-btn" class="btn btn-secondary btn-icon" aria-label="Previous">&#8249;</button>
+            <button type="button" id="sched-next-btn" class="btn btn-secondary btn-icon" aria-label="Next">&#8250;</button>
+          </div>
+          <h1 id="schedule-range-label" class="calendar-title"></h1>
+        </div>
+
+        <div class="view-switcher" role="group" aria-label="Schedule view">
+          <button type="button" class="view-btn" data-sched-view="day">Day</button>
+          <button type="button" class="view-btn active" data-sched-view="week" aria-pressed="true">Week</button>
+          <button type="button" class="view-btn" data-sched-view="month">Month</button>
+          <button type="button" class="view-btn" data-sched-view="year">Year</button>
+        </div>
+      </div>
+
+      <div id="schedule-viewport" class="calendar-viewport"></div>
+    </section>
+
+    <!-- PAGE 4: HABITS -->
+    <section id="view-habits" class="page habits-container" aria-labelledby="habits-heading" hidden>
+      <div class="habits-header">
+        <div>
+          <h1 id="habits-heading" class="habits-title">Habits</h1>
+          <p class="habits-subtitle">Track habits you want to avoid, record occurrences, and inspect your patterns.</p>
+        </div>
+        <button type="button" id="open-add-habit-btn" class="btn btn-primary">+ Add habit</button>
+      </div>
+
+      <div id="habits-cards" class="habits-grid"></div>
+
+      <section class="dash-card habits-history-card" aria-labelledby="habits-history-title">
+        <div class="dash-card-header">
+          <h2 id="habits-history-title" class="dash-card-title">Occurrence history</h2>
+          <span id="habits-history-count" class="dash-card-meta"></span>
+        </div>
+        <ul id="habits-history-list" class="habits-history-list"></ul>
+      </section>
+    </section>
+  </main>
+
+  <!-- Bottom Pill Navigation -->
+  <nav class="bottom-nav" aria-label="Primary">
+    <button type="button" class="bottom-nav-btn active" data-page="home" aria-current="page">Home</button>
+    <button type="button" class="bottom-nav-btn" data-page="calendar">Calendar</button>
+    <button type="button" class="bottom-nav-btn" data-page="schedule">Schedule</button>
+    <button type="button" class="bottom-nav-btn" data-page="habits">Habits</button>
+  </nav>
+
+  <!-- Schedule Item Edit Modal -->
+  <dialog id="schedule-modal" class="modal-dialog" aria-labelledby="sched-modal-title">
+    <form id="schedule-edit-form" class="modal-box" novalidate>
+      <div class="modal-header">
+        <h2 id="sched-modal-title" class="modal-title">Scheduled session</h2>
+        <button type="button" id="sched-modal-close-btn" class="btn btn-ghost btn-sm" aria-label="Close">&times;</button>
+      </div>
+      <p id="sched-modal-date" class="modal-meta"></p>
+
+      <div class="field">
+        <label for="sched-edit-name">Title <span class="required">*</span></label>
+        <input type="text" id="sched-edit-name" required autocomplete="off" placeholder="Session title" />
+        <p id="sched-edit-name-error" class="field-error" hidden>Please enter a title.</p>
+      </div>
+
+      <div class="sched-time-row">
+        <div class="field">
+          <label>Start</label>
+          <button type="button" id="sched-edit-start-btn" class="time-picker-btn"></button>
+        </div>
+        <div class="field">
+          <label>End</label>
+          <button type="button" id="sched-edit-end-btn" class="time-picker-btn"></button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="sched-edit-goal">Goal</label>
+        <select id="sched-edit-goal">
+          <option value="">None</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="sched-edit-desc">Description</label>
+        <textarea id="sched-edit-desc" rows="3" placeholder="Optional notes"></textarea>
+      </div>
+
+      <div class="modal-actions sched-modal-actions">
+        <button type="button" id="sched-modal-delete-btn" class="btn btn-danger">Delete</button>
+        <div class="sched-modal-right">
+          <button type="button" id="sched-modal-cancel-btn" class="btn btn-secondary">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Save Session Modal (centered after Stop) -->
+  <dialog id="session-save-modal" class="modal-dialog" aria-labelledby="session-save-title">
+    <form id="session-form" class="modal-box" novalidate>
+      <div class="modal-header">
+        <h2 id="session-save-title" class="modal-title">Save session</h2>
+      </div>
+      <div class="session-summary" id="unsaved-summary"></div>
+
+      <div class="field">
+        <label for="session-name">Session name <span class="required">*</span></label>
+        <input type="text" id="session-name" name="name" required autocomplete="off" placeholder="What did you work on?" />
+        <p id="session-name-error" class="field-error" hidden>Please enter a session name.</p>
+      </div>
+
+      <div class="field">
+        <label for="session-goal">Goal</label>
+        <select id="session-goal" name="goalId">
+          <option value="">None</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="session-description">Description</label>
+        <textarea id="session-description" name="description" rows="3" placeholder="Optional notes about what you did"></textarea>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="discard-btn" class="btn btn-secondary">Discard</button>
+        <button type="submit" id="save-btn" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add Habit Modal -->
+  <dialog id="habit-modal" class="modal-dialog" aria-labelledby="habit-modal-title">
+    <form id="habit-add-form" class="modal-box" novalidate>
+      <div class="modal-header">
+        <h2 id="habit-modal-title" class="modal-title">Add habit</h2>
+        <button type="button" id="habit-close-btn" class="btn btn-ghost btn-sm" aria-label="Close">&times;</button>
+      </div>
+      <div class="field">
+        <label for="habit-name-input">Habit name <span class="required">*</span></label>
+        <input type="text" id="habit-name-input" required autocomplete="off" placeholder="e.g. Junk food" />
+        <p id="habit-name-error" class="field-error" hidden>Please enter a habit name.</p>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="habit-cancel-btn" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Add</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add Category Modal -->
+  <dialog id="category-modal" class="modal-dialog" aria-labelledby="category-modal-title">
+    <form id="category-form" class="modal-box" novalidate>
+      <div class="modal-header">
+        <h2 id="category-modal-title" class="modal-title">Add category</h2>
+        <button type="button" id="category-close-btn" class="btn btn-ghost btn-sm" aria-label="Close">&times;</button>
+      </div>
+      <div class="field">
+        <label for="category-name-input">Category name <span class="required">*</span></label>
+        <input type="text" id="category-name-input" required autocomplete="off" placeholder="e.g. Entrepreneurship" />
+        <p id="category-name-error" class="field-error" hidden>Please enter a category name.</p>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="category-cancel-btn" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Add</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add Goal Modal -->
+  <dialog id="goal-modal" class="modal-dialog" aria-labelledby="goal-modal-title">
+    <form id="goal-form" class="modal-box" novalidate>
+      <div class="modal-header">
+        <h2 id="goal-modal-title" class="modal-title">Add goal</h2>
+        <button type="button" id="goal-close-btn" class="btn btn-ghost btn-sm" aria-label="Close">&times;</button>
+      </div>
+      <div class="field">
+        <label for="goal-name-input">Goal name <span class="required">*</span></label>
+        <input type="text" id="goal-name-input" required autocomplete="off" placeholder="e.g. Communication skills" />
+        <p id="goal-name-error" class="field-error" hidden>Please enter a goal name.</p>
+      </div>
+      <div class="field">
+        <label>Assign to categories</label>
+        <div id="goal-categories-list" class="checkbox-list"></div>
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="goal-current-input" />
+        <span>Active goal (track in Stats)</span>
+      </label>
+      <div class="modal-actions">
+        <button type="button" id="goal-cancel-btn" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Add</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Session Detail / Edit Modal -->
+  <dialog id="session-modal" class="modal-dialog" aria-labelledby="modal-session-title">
+    <div class="modal-box">
+      <div id="modal-view-mode">
+        <div class="modal-header">
+          <h2 id="modal-session-title" class="modal-title"></h2>
+          <button type="button" id="modal-close-btn" class="btn btn-ghost btn-sm" aria-label="Close">&times;</button>
+        </div>
+        <p id="modal-session-time" class="modal-meta"></p>
+        <p id="modal-session-desc" class="modal-desc"></p>
+        <div class="modal-actions">
+          <button type="button" id="modal-edit-btn" class="btn btn-secondary">Edit</button>
+          <button type="button" id="modal-delete-btn" class="btn btn-danger">Delete</button>
+        </div>
+      </div>
+
+      <form id="modal-edit-form" hidden novalidate>
+        <div class="modal-header">
+          <h2 class="modal-title">Edit session</h2>
+          <button type="button" id="modal-edit-close-btn" class="btn btn-ghost btn-sm" aria-label="Close">&times;</button>
+        </div>
+        <div class="field">
+          <label for="modal-edit-name">Session name <span class="required">*</span></label>
+          <input type="text" id="modal-edit-name" required autocomplete="off" />
+          <p id="modal-edit-name-error" class="field-error" hidden>Please enter a session name.</p>
+        </div>
+        <div class="sched-time-row">
+          <div class="field">
+            <label>Start</label>
+            <button type="button" id="modal-edit-start-btn" class="time-picker-btn"></button>
+          </div>
+          <div class="field">
+            <label>End</label>
+            <button type="button" id="modal-edit-end-btn" class="time-picker-btn"></button>
+          </div>
+        </div>
+        <p id="modal-edit-time-error" class="field-error" hidden></p>
+        <div class="field">
+          <label for="modal-edit-desc">Description</label>
+          <textarea id="modal-edit-desc" rows="3"></textarea>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="modal-edit-cancel" class="btn btn-secondary">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Confirmation Dialog -->
+  <dialog id="confirm-dialog" class="modal-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <form method="dialog" class="modal-box">
+      <h2 id="confirm-title" class="modal-title">Confirm</h2>
+      <p id="confirm-message" class="confirm-message"></p>
+      <div class="modal-actions">
+        <button type="button" id="confirm-cancel" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="confirm-ok" class="btn btn-danger">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Circular Clock Time Picker Dialog -->
+  <dialog id="clock-picker-dialog" class="modal-dialog clock-dialog" aria-label="Select time">
+    <div class="modal-box clock-box">
+      <div class="clock-header">
+        <div class="clock-readout">
+          <button type="button" id="clock-hour-display" class="clock-unit-btn is-active">09</button>
+          <span class="clock-colon">:</span>
+          <button type="button" id="clock-min-display" class="clock-unit-btn">00</button>
+        </div>
+        <div class="clock-ampm">
+          <button type="button" id="clock-am-btn" class="clock-ampm-btn is-active">AM</button>
+          <button type="button" id="clock-pm-btn" class="clock-ampm-btn">PM</button>
+        </div>
+      </div>
+
+      <div id="clock-face" class="clock-face" role="application" aria-label="Clock dial">
+        <div id="clock-hand" class="clock-hand">
+          <div class="clock-hand-tip"></div>
+        </div>
+        <div class="clock-center-dot"></div>
+        <div id="clock-numbers" class="clock-numbers"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="clock-cancel-btn" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="clock-ok-btn" class="btn btn-primary">OK</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="src/app.js?v=10"></script>
+</body>
+</html>
