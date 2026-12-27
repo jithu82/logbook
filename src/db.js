@@ -2,6 +2,7 @@ const API_URL = '/api/db';
 const DRAFT_KEY = 'current';
 const THEME_KEY = 'theme';
 const SESSION_CATEGORIES_KEY = 'sessionCategories';
+const MIGRATION_FLAG_KEY = 'logbook_migrated_to_pg_v1';
 
 export const DEFAULT_SESSION_CATEGORIES = [
   'Entertainment',
@@ -12,7 +13,139 @@ export const DEFAULT_SESSION_CATEGORIES = [
   'Projects',
 ];
 
+const LEGACY_DBS = [
+  { name: 'logbook-db', stores: [{ store: 'sessions', target: 'sessions' }, { store: 'draft', target: 'kv' }] },
+  {
+    name: 'logbook-workspace-db',
+    stores: [
+      { store: 'categories', target: 'categories' },
+      { store: 'goals', target: 'goals' },
+      { store: 'todos', target: 'todos' },
+    ],
+  },
+  {
+    name: 'logbook-habits-db',
+    stores: [
+      { store: 'habits', target: 'habits' },
+      { store: 'habitEvents', target: 'habit_events' },
+    ],
+  },
+  { name: 'logbook-schedule-db', stores: [{ store: 'scheduleItems', target: 'schedule_items' }] },
+  { name: 'logbook-notes-db', stores: [{ store: 'notes', target: 'notes' }] },
+];
+
+let migrationPromise = null;
+
+function readAllFromStore(db, storeName) {
+  return new Promise((resolve) => {
+    if (!db.objectStoreNames.contains(storeName)) {
+      return resolve([]);
+    }
+    const tx = db.transaction(storeName, 'readonly');
+    const req = tx.objectStore(storeName).getAll();
+    req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+    req.onerror = () => resolve([]);
+  });
+}
+
+function openLegacyDB(name) {
+  return new Promise((resolve) => {
+    const req = indexedDB.open(name);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+}
+
+async function collectLegacyIndexedDBData() {
+  if (typeof indexedDB === 'undefined') return null;
+
+  let existingNames = null;
+  if (typeof indexedDB.databases === 'function') {
+    try {
+      const list = await indexedDB.databases();
+      existingNames = new Set(list.map((d) => d.name).filter(Boolean));
+    } catch {
+      existingNames = null;
+    }
+  }
+
+  const payload = {
+    kv: [],
+    sessions: [],
+    categories: [],
+    goals: [],
+    todos: [],
+    habits: [],
+    habit_events: [],
+    schedule_items: [],
+    notes: [],
+  };
+
+  let totalItems = 0;
+
+  for (const def of LEGACY_DBS) {
+    if (existingNames && !existingNames.has(def.name)) continue;
+    const db = await openLegacyDB(def.name);
+    if (!db) continue;
+
+    try {
+      for (const { store, target } of def.stores) {
+        const rows = await readAllFromStore(db, store);
+        if (rows.length === 0) continue;
+
+        if (target === 'kv') {
+          for (const row of rows) {
+            if (row && row.key) {
+              payload.kv.push({ key: row.key, value: row });
+              totalItems += 1;
+            }
+          }
+        } else {
+          payload[target].push(...rows);
+          totalItems += rows.length;
+        }
+      }
+    } finally {
+      db.close();
+    }
+  }
+
+  return totalItems > 0 ? payload : null;
+}
+
+async function ensureMigrated() {
+  try {
+    if (localStorage.getItem(MIGRATION_FLAG_KEY) === '1') return;
+  } catch {
+    return;
+  }
+
+  if (!migrationPromise) {
+    migrationPromise = (async () => {
+      const legacyData = await collectLegacyIndexedDBData();
+      if (legacyData) {
+        const response = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'migrate', data: legacyData }),
+        });
+        if (!response.ok) {
+          throw new Error(`Migration failed (${response.status})`);
+        }
+      }
+      localStorage.setItem(MIGRATION_FLAG_KEY, '1');
+    })().catch((err) => {
+      console.error('IndexedDB migration error:', err);
+      migrationPromise = null;
+    });
+  }
+
+  await migrationPromise;
+}
+
 async function apiRequest(url, options = {}) {
+  await ensureMigrated();
+
   const response = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,

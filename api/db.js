@@ -163,6 +163,57 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 400, { error: 'Invalid PUT type' });
     }
 
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+
+      if (body.type === 'migrate') {
+        const payload = body.data || {};
+        const client = await db.connect();
+        let inserted = 0;
+
+        try {
+          await client.query('BEGIN');
+
+          const kvEntries = Array.isArray(payload.kv) ? payload.kv : [];
+          for (const entry of kvEntries) {
+            if (!entry || !entry.key) continue;
+            const resKv = await client.query(
+              `INSERT INTO kv_store (key, value, updated_at)
+               VALUES ($1, $2::jsonb, NOW())
+               ON CONFLICT (key) DO NOTHING`,
+              [String(entry.key), JSON.stringify(entry.value ?? null)]
+            );
+            inserted += resKv.rowCount || 0;
+          }
+
+          for (const table of ALLOWED_TABLES) {
+            const rows = Array.isArray(payload[table]) ? payload[table] : [];
+            for (const item of rows) {
+              if (!item || item.id === undefined || item.id === null) continue;
+              const resRow = await client.query(
+                `INSERT INTO ${table} (id, data, updated_at)
+                 VALUES ($1, $2::jsonb, NOW())
+                 ON CONFLICT (id) DO NOTHING`,
+                [String(item.id), JSON.stringify(item)]
+              );
+              inserted += resRow.rowCount || 0;
+            }
+          }
+
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK');
+          throw err;
+        } finally {
+          client.release();
+        }
+
+        return sendJson(res, 200, { ok: true, inserted });
+      }
+
+      return sendJson(res, 400, { error: 'Invalid POST type' });
+    }
+
     if (req.method === 'PATCH') {
       const body = await readJsonBody(req);
 
