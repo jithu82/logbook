@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Log book</title>
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body>
   <header class="topbar">
@@ -111,7 +111,30 @@
         <section id="note-editor-view" class="dash-card note-editor-card" hidden aria-label="Note editor">
           <div class="note-topbar">
             <div id="note-breadcrumbs" class="note-breadcrumbs"></div>
-            <button type="button" id="note-back-home-btn" class="btn btn-ghost btn-sm">Close</button>
+            <div class="note-topbar-actions">
+              <div id="goal-settings-wrap" class="goal-settings-wrap" hidden>
+                <button
+                  type="button"
+                  id="goal-settings-btn"
+                  class="btn btn-ghost btn-sm goal-settings-btn"
+                  aria-haspopup="true"
+                  aria-expanded="false"
+                  aria-label="Goal settings"
+                  title="Goal settings"
+                >⚙ Settings</button>
+                <div id="goal-settings-menu" class="goal-settings-dropdown" hidden role="menu" aria-label="Goal settings">
+                  <label class="checkbox-row goal-setting-row">
+                    <input type="checkbox" id="goal-setting-active" />
+                    <span>Active goal</span>
+                  </label>
+                  <label class="checkbox-row goal-setting-row">
+                    <input type="checkbox" id="goal-setting-testing" />
+                    <span>Requires testing</span>
+                  </label>
+                </div>
+              </div>
+              <button type="button" id="note-back-home-btn" class="btn btn-ghost btn-sm">Close</button>
+            </div>
           </div>
 
           <input type="text" id="note-title-input" class="note-title-input" placeholder="Untitled" autocomplete="off" />
@@ -304,6 +327,28 @@
       </div>
 
       <div class="field">
+        <div class="field-label-row">
+          <label for="session-category">Category</label>
+          <button type="button" id="edit-session-categories-btn" class="btn btn-ghost btn-xs">Edit</button>
+        </div>
+        <select id="session-category" name="category">
+          <option value="">Select a category</option>
+        </select>
+
+        <div id="session-categories-editor" class="cat-editor-panel" hidden>
+          <div class="cat-editor-header">
+            <span>Edit categories</span>
+            <button type="button" id="close-cat-editor-btn" class="btn btn-ghost btn-xs">Done</button>
+          </div>
+          <ul id="session-categories-edit-list" class="cat-editor-list"></ul>
+          <div class="cat-editor-add">
+            <input type="text" id="new-session-category-input" placeholder="Add category..." autocomplete="off" />
+            <button type="button" id="add-session-category-btn" class="btn btn-secondary btn-sm">Add</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field" id="session-goal-field" hidden>
         <label for="session-goal">Goal</label>
         <select id="session-goal" name="goalId">
           <option value="">None</option>
@@ -478,6 +523,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="src/app.js?v=10"></script>
+  <script type="module" src="src/app.js?v=11"></script>
 </body>
 </html>

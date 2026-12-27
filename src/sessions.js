@@ -1,5 +1,13 @@
-import { clearDraft, getAllGoals, getDraft, saveDraft, saveSession } from './db.js';
-import { formatDuration, formatTime, formatTimer } from './time.js';
+import {
+  clearDraft,
+  getAllGoals,
+  getDraft,
+  getSessionCategories,
+  saveDraft,
+  saveSession,
+  saveSessionCategories,
+} from './db.js?v=11';
+import { formatDuration, formatTime, formatTimer } from './time.js?v=11';
 
 export function initSessionsPage({ confirmAction, onSessionsChanged }) {
   const idlePanel = document.getElementById('session-idle');
@@ -24,7 +32,15 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
   const unsavedSummary = document.getElementById('unsaved-summary');
   const nameInput = document.getElementById('session-name');
   const nameError = document.getElementById('session-name-error');
+  const categorySelect = document.getElementById('session-category');
+  const goalField = document.getElementById('session-goal-field');
   const goalSelect = document.getElementById('session-goal');
+  const editCatBtn = document.getElementById('edit-session-categories-btn');
+  const catEditorPanel = document.getElementById('session-categories-editor');
+  const closeCatEditorBtn = document.getElementById('close-cat-editor-btn');
+  const catEditList = document.getElementById('session-categories-edit-list');
+  const newCatInput = document.getElementById('new-session-category-input');
+  const addCatBtn = document.getElementById('add-session-category-btn');
   const descInput = document.getElementById('session-description');
   const discardBtn = document.getElementById('discard-btn');
 
@@ -41,6 +57,112 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
   function updateTimerText() {
     if (!currentDraft || currentDraft.status !== 'running') return;
     timerDisplay.textContent = formatTimer(Date.now() - currentDraft.startTime);
+  }
+
+  function isGoalsCategory(value) {
+    return typeof value === 'string' && value.trim().toLowerCase() === 'goals';
+  }
+
+  function syncGoalFieldVisibility() {
+    const showGoal = isGoalsCategory(categorySelect.value);
+    goalField.hidden = !showGoal;
+    if (!showGoal) {
+      goalSelect.value = '';
+    }
+  }
+
+  async function populateCategoryOptions(selectedCategory = '') {
+    const categories = await getSessionCategories();
+    categorySelect.innerHTML = '<option value="">Select a category</option>';
+    let matched = false;
+    for (const cat of categories) {
+      const opt = document.createElement('option');
+      opt.value = cat;
+      opt.textContent = cat;
+      if (cat === selectedCategory) {
+        opt.selected = true;
+        matched = true;
+      }
+      categorySelect.appendChild(opt);
+    }
+    if (selectedCategory && !matched) {
+      const opt = document.createElement('option');
+      opt.value = selectedCategory;
+      opt.textContent = selectedCategory;
+      opt.selected = true;
+      categorySelect.appendChild(opt);
+    }
+    syncGoalFieldVisibility();
+  }
+
+  async function renderCategoryEditor() {
+    const categories = await getSessionCategories();
+    catEditList.innerHTML = '';
+
+    categories.forEach((cat, idx) => {
+      const li = document.createElement('li');
+      li.className = 'cat-editor-item';
+
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = cat;
+      input.setAttribute('aria-label', `Category ${cat}`);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          input.blur();
+        }
+      });
+      input.addEventListener('change', async () => {
+        const trimmed = input.value.trim();
+        if (!trimmed) {
+          input.value = cat;
+          return;
+        }
+        const list = await getSessionCategories();
+        const prevSelected = categorySelect.value;
+        const oldVal = list[idx];
+        list[idx] = trimmed;
+        await saveSessionCategories(list);
+        await populateCategoryOptions(prevSelected === oldVal ? trimmed : prevSelected);
+        await persistFormInputs();
+        await renderCategoryEditor();
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'todo-del-btn';
+      delBtn.textContent = '×';
+      delBtn.title = `Remove ${cat}`;
+      delBtn.setAttribute('aria-label', `Remove ${cat}`);
+      delBtn.addEventListener('click', async () => {
+        const list = await getSessionCategories();
+        const removed = list[idx];
+        list.splice(idx, 1);
+        await saveSessionCategories(list);
+        const nextSelected = categorySelect.value === removed ? '' : categorySelect.value;
+        await populateCategoryOptions(nextSelected);
+        await persistFormInputs();
+        await renderCategoryEditor();
+      });
+
+      li.append(input, delBtn);
+      catEditList.appendChild(li);
+    });
+  }
+
+  async function addNewCategory() {
+    const name = newCatInput.value.trim();
+    if (!name) return;
+    const list = await getSessionCategories();
+    if (!list.some((c) => c.toLowerCase() === name.toLowerCase())) {
+      list.push(name);
+      await saveSessionCategories(list);
+    }
+    newCatInput.value = '';
+    await populateCategoryOptions(name);
+    await persistFormInputs();
+    await renderCategoryEditor();
   }
 
   async function populateGoalOptions(selectedGoalId = '') {
@@ -133,7 +255,11 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
 
     nameInput.value = currentDraft.name || '';
     descInput.value = currentDraft.description || '';
+    catEditorPanel.hidden = true;
+    newCatInput.value = '';
+    await populateCategoryOptions(currentDraft.category || '');
     await populateGoalOptions(currentDraft.goalId || '');
+    syncGoalFieldVisibility();
 
     if (!saveModal.open) {
       saveModal.showModal();
@@ -189,6 +315,7 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
       endTime,
       segments: closedSegments,
       name: '',
+      category: '',
       goalId: '',
       description: '',
     };
@@ -209,10 +336,12 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
 
   async function persistFormInputs() {
     if (!currentDraft || currentDraft.status !== 'stopped') return;
+    const category = categorySelect.value;
     currentDraft = {
       ...currentDraft,
       name: nameInput.value,
-      goalId: goalSelect.value,
+      category,
+      goalId: isGoalsCategory(category) ? goalSelect.value : '',
       description: descInput.value,
     };
     await saveDraft(currentDraft);
@@ -223,6 +352,32 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
       nameError.hidden = true;
     }
     persistFormInputs();
+  });
+
+  categorySelect.addEventListener('change', () => {
+    syncGoalFieldVisibility();
+    persistFormInputs();
+  });
+
+  editCatBtn.addEventListener('click', async () => {
+    const willOpen = catEditorPanel.hidden;
+    catEditorPanel.hidden = !willOpen;
+    if (willOpen) {
+      await renderCategoryEditor();
+      newCatInput.focus();
+    }
+  });
+
+  closeCatEditorBtn.addEventListener('click', () => {
+    catEditorPanel.hidden = true;
+  });
+
+  addCatBtn.addEventListener('click', addNewCategory);
+  newCatInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      addNewCategory();
+    }
   });
 
   goalSelect.addEventListener('change', () => {
@@ -244,10 +399,12 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
       return;
     }
 
+    const category = categorySelect.value || '';
     const session = {
       id: crypto.randomUUID(),
       name,
-      goalId: goalSelect.value || '',
+      category,
+      goalId: isGoalsCategory(category) ? (goalSelect.value || '') : '',
       description: descInput.value.trim(),
       startTime: currentDraft.startTime,
       endTime: currentDraft.endTime,

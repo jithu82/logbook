@@ -4,6 +4,16 @@ const SESSIONS_STORE = 'sessions';
 const DRAFT_STORE = 'draft';
 const DRAFT_KEY = 'current';
 const THEME_KEY = 'theme';
+const SESSION_CATEGORIES_KEY = 'sessionCategories';
+
+export const DEFAULT_SESSION_CATEGORIES = [
+  'Entertainment',
+  'College work',
+  'Thinking',
+  'Music',
+  'Goals',
+  'Projects',
+];
 
 const WORKSPACE_DB_NAME = 'logbook-workspace-db';
 const WORKSPACE_DB_VERSION = 1;
@@ -224,6 +234,23 @@ export async function saveThemePreference(theme) {
   const db = await openDB();
   const tx = db.transaction(DRAFT_STORE, 'readwrite');
   tx.objectStore(DRAFT_STORE).put({ key: THEME_KEY, value: theme });
+  await txDone(tx);
+}
+
+export async function getSessionCategories() {
+  const db = await openDB();
+  const tx = db.transaction(DRAFT_STORE, 'readonly');
+  const result = await reqToPromise(tx.objectStore(DRAFT_STORE).get(SESSION_CATEGORIES_KEY));
+  if (result && Array.isArray(result.value)) {
+    return result.value;
+  }
+  return [...DEFAULT_SESSION_CATEGORIES];
+}
+
+export async function saveSessionCategories(categories) {
+  const db = await openDB();
+  const tx = db.transaction(DRAFT_STORE, 'readwrite');
+  tx.objectStore(DRAFT_STORE).put({ key: SESSION_CATEGORIES_KEY, value: categories });
   await txDone(tx);
 }
 

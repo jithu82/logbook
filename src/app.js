@@ -1,10 +1,10 @@
-import { initCalendarPage } from './calendar.js?v=10';
-import { getThemePreference, saveThemePreference } from './db.js?v=10';
-import { initDashboard } from './goals.js?v=10';
-import { initHabitsPage } from './habits.js?v=10';
-import { initSchedulePage } from './schedule.js?v=10';
-import { initSessionsPage } from './sessions.js?v=10';
-import { initClockPicker } from './timepicker.js?v=10';
+import { initCalendarPage } from './calendar.js?v=11';
+import { getThemePreference, saveThemePreference } from './db.js?v=11';
+import { initDashboard } from './goals.js?v=11';
+import { initHabitsPage } from './habits.js?v=11';
+import { initSchedulePage } from './schedule.js?v=11';
+import { initSessionsPage } from './sessions.js?v=11';
+import { initClockPicker } from './timepicker.js?v=11';
 
 const brandHomeBtn = document.getElementById('brand-home-btn');
 

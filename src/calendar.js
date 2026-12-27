@@ -1,4 +1,4 @@
-import { deleteSession, getAllSessions, updateSession } from './db.js';
+import { deleteSession, getAllSessions, updateSession } from './db.js?v=11';
 import {
   MIN_DATE,
   addDays,
@@ -105,6 +105,7 @@ export function initCalendarPage({ confirmAction, pickTime }) {
       .reduce((sum, s) => sum + Math.max(0, (s.endTime ?? session.endTime) - s.startTime), 0);
 
     const timeParts = [`${formatDateHeading(new Date(session.startTime))} • ${formatTime(session.startTime)} – ${formatTime(session.endTime)} (${duration})`];
+    if (session.category) timeParts.push(`Category: ${session.category}`);
     if (breakMs > 0) timeParts.push(`Break: ${formatDuration(breakMs)}`);
     if (interMs > 0) timeParts.push(`Interruption: ${formatDuration(interMs)}`);
     modalTime.textContent = timeParts.join(' · ');

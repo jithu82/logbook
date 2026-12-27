@@ -11,8 +11,8 @@ import {
   saveNote,
   saveTodo,
   toggleGoalCurrent,
-} from './db.js?v=10';
-import { formatDuration } from './time.js?v=10';
+} from './db.js?v=11';
+import { formatDuration } from './time.js?v=11';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -34,6 +34,11 @@ export function initDashboard({ onGoalsChanged }) {
   const noteEditorView = document.getElementById('note-editor-view');
   const noteBreadcrumbs = document.getElementById('note-breadcrumbs');
   const noteBackHomeBtn = document.getElementById('note-back-home-btn');
+  const goalSettingsWrap = document.getElementById('goal-settings-wrap');
+  const goalSettingsBtn = document.getElementById('goal-settings-btn');
+  const goalSettingsMenu = document.getElementById('goal-settings-menu');
+  const goalSettingActive = document.getElementById('goal-setting-active');
+  const goalSettingTesting = document.getElementById('goal-setting-testing');
   const noteTitleInput = document.getElementById('note-title-input');
   const noteBodyInput = document.getElementById('note-body-input');
   const addSubnoteBtn = document.getElementById('add-subnote-btn');
@@ -156,6 +161,7 @@ export function initDashboard({ onGoalsChanged }) {
       content: '',
       categoryIds,
       isCurrent: goalCurrentInput.checked,
+      requiresTesting: false,
       createdAt: Date.now(),
     });
     for (const cid of categoryIds) {
@@ -180,14 +186,62 @@ export function initDashboard({ onGoalsChanged }) {
     await renderTodos();
   });
 
+  function closeGoalSettingsMenu() {
+    goalSettingsMenu.hidden = true;
+    goalSettingsBtn.setAttribute('aria-expanded', 'false');
+  }
+
   function closeNoteEditor() {
     noteStack = [];
+    closeGoalSettingsMenu();
+    goalSettingsWrap.hidden = true;
     noteEditorView.hidden = true;
     dashboardCards.hidden = false;
     renderGoalsTree();
   }
 
   noteBackHomeBtn.addEventListener('click', closeNoteEditor);
+
+  goalSettingsBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const nextOpen = goalSettingsMenu.hidden;
+    goalSettingsMenu.hidden = !nextOpen;
+    goalSettingsBtn.setAttribute('aria-expanded', String(nextOpen));
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!goalSettingsMenu.hidden && !e.target.closest('#goal-settings-wrap')) {
+      closeGoalSettingsMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !goalSettingsMenu.hidden) {
+      closeGoalSettingsMenu();
+      goalSettingsBtn.focus();
+    }
+  });
+
+  async function updateCurrentGoalSetting(patch) {
+    if (noteStack.length === 0) return;
+    const top = noteStack[noteStack.length - 1];
+    if (top.kind !== 'goal') return;
+    const goals = await getAllGoals();
+    const g = goals.find((item) => item.id === top.id);
+    if (!g) return;
+    await saveGoal({ ...g, ...patch });
+  }
+
+  goalSettingActive.addEventListener('change', async () => {
+    await updateCurrentGoalSetting({ isCurrent: goalSettingActive.checked });
+    await renderGoalsTree();
+    await renderStats();
+    onGoalsChanged();
+  });
+
+  goalSettingTesting.addEventListener('change', async () => {
+    await updateCurrentGoalSetting({ requiresTesting: goalSettingTesting.checked });
+  });
 
   async function openGoalNote(goalId) {
     noteStack = [{ kind: 'goal', id: goalId }];
@@ -225,6 +279,15 @@ export function initDashboard({ onGoalsChanged }) {
 
     const current = validStack[validStack.length - 1];
     const currentId = current.id;
+
+    closeGoalSettingsMenu();
+    if (current.kind === 'goal') {
+      goalSettingsWrap.hidden = false;
+      goalSettingActive.checked = Boolean(current.obj.isCurrent);
+      goalSettingTesting.checked = Boolean(current.obj.requiresTesting);
+    } else {
+      goalSettingsWrap.hidden = true;
+    }
 
     // Breadcrumbs
     noteBreadcrumbs.innerHTML = '';
@@ -379,6 +442,9 @@ export function initDashboard({ onGoalsChanged }) {
       pinBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         await toggleGoalCurrent(goal.id);
+        if (noteStack.length === 1 && noteStack[0].kind === 'goal' && noteStack[0].id === goal.id) {
+          goalSettingActive.checked = !goal.isCurrent;
+        }
         await render();
       });
 
