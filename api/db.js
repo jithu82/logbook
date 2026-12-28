@@ -1,4 +1,10 @@
-const { Pool } = require('pg');
+const {
+  getPool,
+  getAuthenticatedUser,
+  readJsonBody,
+  getQueryParams,
+  sendJson,
+} = require('./_auth');
 
 const ALLOWED_TABLES = new Set([
   'sessions',
@@ -11,23 +17,7 @@ const ALLOWED_TABLES = new Set([
   'notes',
 ]);
 
-let pool = null;
 let schemaPromise = null;
-
-function getPool() {
-  if (!pool) {
-    const connectionString = process.env.DATABASE_URL;
-    if (!connectionString) {
-      throw new Error('DATABASE_URL environment variable is not set.');
-    }
-    pool = new Pool({
-      connectionString,
-      ssl: { rejectUnauthorized: false },
-      max: 5,
-    });
-  }
-  return pool;
-}
 
 async function ensureSchema() {
   if (!schemaPromise) {
@@ -35,20 +25,33 @@ async function ensureSchema() {
     schemaPromise = (async () => {
       await db.query(`
         CREATE TABLE IF NOT EXISTS kv_store (
-          key TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL DEFAULT '',
+          key TEXT NOT NULL,
           value JSONB NOT NULL,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
       `);
+      await db.query(`ALTER TABLE kv_store ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT ''`);
+      await db.query(`ALTER TABLE kv_store DROP CONSTRAINT IF EXISTS kv_store_pkey`);
+      await db.query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS kv_store_user_key_idx ON kv_store (user_id, key)`
+      );
 
       for (const table of ALLOWED_TABLES) {
         await db.query(`
           CREATE TABLE IF NOT EXISTS ${table} (
             id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL DEFAULT '',
             data JSONB NOT NULL,
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
           );
         `);
+        await db.query(
+          `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT ''`
+        );
+        await db.query(
+          `CREATE INDEX IF NOT EXISTS ${table}_user_id_idx ON ${table} (user_id)`
+        );
       }
     })().catch((err) => {
       schemaPromise = null;
@@ -58,59 +61,31 @@ async function ensureSchema() {
   return schemaPromise;
 }
 
-function readJsonBody(req) {
-  if (req.body && typeof req.body === 'object') {
-    return Promise.resolve(req.body);
-  }
-  if (typeof req.body === 'string') {
-    return Promise.resolve(req.body ? JSON.parse(req.body) : {});
-  }
-  return new Promise((resolve, reject) => {
-    let raw = '';
-    req.on('data', (chunk) => {
-      raw += chunk;
-    });
-    req.on('end', () => {
-      if (!raw) return resolve({});
-      try {
-        resolve(JSON.parse(raw));
-      } catch (err) {
-        reject(err);
-      }
-    });
-    req.on('error', reject);
-  });
-}
-
-function getQueryParams(req) {
-  if (req.query) return req.query;
-  const url = new URL(req.url, 'http://localhost');
-  return Object.fromEntries(url.searchParams.entries());
-}
-
-function sendJson(res, status, payload) {
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  res.end(JSON.stringify(payload));
-}
-
 module.exports = async function handler(req, res) {
   try {
     await ensureSchema();
     const db = getPool();
     const query = getQueryParams(req);
 
-    if (req.method === 'GET') {
-      if (query.type === 'health') {
-        await db.query('SELECT 1');
-        return sendJson(res, 200, { ok: true });
-      }
+    if (req.method === 'GET' && query.type === 'health') {
+      await db.query('SELECT 1');
+      return sendJson(res, 200, { ok: true });
+    }
 
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Authentication required' });
+    }
+    const userId = user.id;
+
+    if (req.method === 'GET') {
       if (query.type === 'kv') {
         const key = String(query.key || '');
         if (!key) return sendJson(res, 400, { error: 'Missing key' });
-        const { rows } = await db.query('SELECT value FROM kv_store WHERE key = $1', [key]);
+        const { rows } = await db.query(
+          'SELECT value FROM kv_store WHERE user_id = $1 AND key = $2',
+          [userId, key]
+        );
         return sendJson(res, 200, { value: rows[0] ? rows[0].value : null });
       }
 
@@ -119,7 +94,7 @@ module.exports = async function handler(req, res) {
         if (!ALLOWED_TABLES.has(table)) {
           return sendJson(res, 400, { error: 'Invalid table' });
         }
-        const { rows } = await db.query(`SELECT data FROM ${table}`);
+        const { rows } = await db.query(`SELECT data FROM ${table} WHERE user_id = $1`, [userId]);
         return sendJson(res, 200, { items: rows.map((r) => r.data) });
       }
 
@@ -133,10 +108,10 @@ module.exports = async function handler(req, res) {
         const key = String(body.key || '');
         if (!key) return sendJson(res, 400, { error: 'Missing key' });
         await db.query(
-          `INSERT INTO kv_store (key, value, updated_at)
-           VALUES ($1, $2::jsonb, NOW())
-           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-          [key, JSON.stringify(body.value ?? null)]
+          `INSERT INTO kv_store (user_id, key, value, updated_at)
+           VALUES ($1, $2, $3::jsonb, NOW())
+           ON CONFLICT (user_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+          [userId, key, JSON.stringify(body.value ?? null)]
         );
         return sendJson(res, 200, { ok: true });
       }
@@ -151,12 +126,16 @@ module.exports = async function handler(req, res) {
           return sendJson(res, 400, { error: 'Missing item.id' });
         }
         const id = String(item.id);
-        await db.query(
-          `INSERT INTO ${table} (id, data, updated_at)
-           VALUES ($1, $2::jsonb, NOW())
-           ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
-          [id, JSON.stringify(item)]
+        const result = await db.query(
+          `INSERT INTO ${table} (id, user_id, data, updated_at)
+           VALUES ($1, $2, $3::jsonb, NOW())
+           ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
+           WHERE ${table}.user_id = EXCLUDED.user_id`,
+          [id, userId, JSON.stringify(item)]
         );
+        if (result.rowCount === 0) {
+          return sendJson(res, 403, { error: 'Forbidden' });
+        }
         return sendJson(res, 200, { ok: true });
       }
 
@@ -178,10 +157,10 @@ module.exports = async function handler(req, res) {
           for (const entry of kvEntries) {
             if (!entry || !entry.key) continue;
             const resKv = await client.query(
-              `INSERT INTO kv_store (key, value, updated_at)
-               VALUES ($1, $2::jsonb, NOW())
-               ON CONFLICT (key) DO NOTHING`,
-              [String(entry.key), JSON.stringify(entry.value ?? null)]
+              `INSERT INTO kv_store (user_id, key, value, updated_at)
+               VALUES ($1, $2, $3::jsonb, NOW())
+               ON CONFLICT (user_id, key) DO NOTHING`,
+              [userId, String(entry.key), JSON.stringify(entry.value ?? null)]
             );
             inserted += resKv.rowCount || 0;
           }
@@ -191,10 +170,10 @@ module.exports = async function handler(req, res) {
             for (const item of rows) {
               if (!item || item.id === undefined || item.id === null) continue;
               const resRow = await client.query(
-                `INSERT INTO ${table} (id, data, updated_at)
-                 VALUES ($1, $2::jsonb, NOW())
+                `INSERT INTO ${table} (id, user_id, data, updated_at)
+                 VALUES ($1, $2, $3::jsonb, NOW())
                  ON CONFLICT (id) DO NOTHING`,
-                [String(item.id), JSON.stringify(item)]
+                [String(item.id), userId, JSON.stringify(item)]
               );
               inserted += resRow.rowCount || 0;
             }
@@ -222,7 +201,10 @@ module.exports = async function handler(req, res) {
         const updates = body.updates || {};
         if (!id) return sendJson(res, 400, { error: 'Missing session id' });
 
-        const { rows } = await db.query('SELECT data FROM sessions WHERE id = $1', [id]);
+        const { rows } = await db.query(
+          'SELECT data FROM sessions WHERE id = $1 AND user_id = $2',
+          [id, userId]
+        );
         if (!rows[0]) {
           return sendJson(res, 404, { error: 'Session not found' });
         }
@@ -235,8 +217,8 @@ module.exports = async function handler(req, res) {
           endTime: typeof updates.endTime === 'number' ? updates.endTime : existing.endTime,
         };
         await db.query(
-          'UPDATE sessions SET data = $2::jsonb, updated_at = NOW() WHERE id = $1',
-          [id, JSON.stringify(next)]
+          'UPDATE sessions SET data = $3::jsonb, updated_at = NOW() WHERE id = $1 AND user_id = $2',
+          [id, userId, JSON.stringify(next)]
         );
         return sendJson(res, 200, { ok: true });
       }
@@ -245,14 +227,17 @@ module.exports = async function handler(req, res) {
         const id = String(body.id || '');
         if (!id) return sendJson(res, 400, { error: 'Missing goal id' });
 
-        const { rows } = await db.query('SELECT data FROM goals WHERE id = $1', [id]);
+        const { rows } = await db.query(
+          'SELECT data FROM goals WHERE id = $1 AND user_id = $2',
+          [id, userId]
+        );
         if (!rows[0]) return sendJson(res, 200, { ok: true });
 
         const existing = rows[0].data;
         const next = { ...existing, isCurrent: !existing.isCurrent };
         await db.query(
-          'UPDATE goals SET data = $2::jsonb, updated_at = NOW() WHERE id = $1',
-          [id, JSON.stringify(next)]
+          'UPDATE goals SET data = $3::jsonb, updated_at = NOW() WHERE id = $1 AND user_id = $2',
+          [id, userId, JSON.stringify(next)]
         );
         return sendJson(res, 200, { ok: true });
       }
@@ -264,7 +249,7 @@ module.exports = async function handler(req, res) {
       if (query.type === 'kv') {
         const key = String(query.key || '');
         if (!key) return sendJson(res, 400, { error: 'Missing key' });
-        await db.query('DELETE FROM kv_store WHERE key = $1', [key]);
+        await db.query('DELETE FROM kv_store WHERE user_id = $1 AND key = $2', [userId, key]);
         return sendJson(res, 200, { ok: true });
       }
 
@@ -280,8 +265,11 @@ module.exports = async function handler(req, res) {
           const client = await db.connect();
           try {
             await client.query('BEGIN');
-            await client.query('DELETE FROM habits WHERE id = $1', [id]);
-            await client.query("DELETE FROM habit_events WHERE data->>'habitId' = $1", [id]);
+            await client.query('DELETE FROM habits WHERE id = $1 AND user_id = $2', [id, userId]);
+            await client.query(
+              "DELETE FROM habit_events WHERE user_id = $2 AND data->>'habitId' = $1",
+              [id, userId]
+            );
             await client.query('COMMIT');
           } catch (err) {
             await client.query('ROLLBACK');
@@ -292,7 +280,7 @@ module.exports = async function handler(req, res) {
           return sendJson(res, 200, { ok: true });
         }
 
-        await db.query(`DELETE FROM ${table} WHERE id = $1`, [id]);
+        await db.query(`DELETE FROM ${table} WHERE id = $1 AND user_id = $2`, [id, userId]);
         return sendJson(res, 200, { ok: true });
       }
 

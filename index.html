@@ -7,6 +7,68 @@
   <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body>
+  <!-- Authentication Gate -->
+  <section id="auth-view" class="auth-view" hidden aria-label="Authentication">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <svg class="brand-tape-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" stroke="currentColor" stroke-width="1.8" />
+          <circle cx="8" cy="11.5" r="2.2" stroke="currentColor" stroke-width="1.6" />
+          <circle cx="16" cy="11.5" r="2.2" stroke="currentColor" stroke-width="1.6" />
+          <path d="M10.2 11.5h3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          <path d="M6.5 18.5l1.2-3h8.6l1.2 3" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+        </svg>
+        <span class="brand-text">Log book</span>
+      </div>
+
+      <p class="auth-subtitle">Sign in to use the application. New users must create an account first.</p>
+
+      <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+        <button type="button" id="auth-tab-login" class="auth-tab active" role="tab" aria-selected="true">Sign in</button>
+        <button type="button" id="auth-tab-register" class="auth-tab" role="tab" aria-selected="false">Create account</button>
+      </div>
+
+      <div id="auth-feedback" class="auth-feedback" role="status" aria-live="polite" hidden></div>
+
+      <form id="login-form" class="auth-form" novalidate>
+        <div class="field">
+          <label for="login-username">Username</label>
+          <input type="text" id="login-username" autocomplete="username" placeholder="Enter your username" required />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" autocomplete="current-password" placeholder="Enter your password" required />
+        </div>
+        <button type="submit" id="login-submit-btn" class="btn btn-primary btn-block">Sign in</button>
+        <p class="auth-switch">
+          Don&apos;t have an account?
+          <button type="button" id="go-to-register-btn" class="auth-link-btn">Create an account</button>
+        </p>
+      </form>
+
+      <form id="register-form" class="auth-form" hidden novalidate>
+        <div class="field">
+          <label for="register-username">Username</label>
+          <input type="text" id="register-username" autocomplete="username" placeholder="3–32 chars (letters, numbers, _ or -)" required />
+        </div>
+        <div class="field">
+          <label for="register-password">Password</label>
+          <input type="password" id="register-password" autocomplete="new-password" placeholder="At least 6 characters" required />
+        </div>
+        <div class="field">
+          <label for="register-confirm-password">Confirm password</label>
+          <input type="password" id="register-confirm-password" autocomplete="new-password" placeholder="Re-enter your password" required />
+        </div>
+        <button type="submit" id="register-submit-btn" class="btn btn-primary btn-block">Create account</button>
+        <p class="auth-switch">
+          Already have an account?
+          <button type="button" id="go-to-login-btn" class="auth-link-btn">Sign in</button>
+        </p>
+      </form>
+    </div>
+  </section>
+
+  <div id="app-shell" hidden>
   <header class="topbar">
     <div class="topbar-inner">
       <button type="button" id="brand-home-btn" class="brand" aria-label="Log book home">
@@ -36,6 +98,11 @@
         </button>
 
         <div id="profile-menu" class="profile-menu" role="menu" hidden>
+          <div class="profile-menu-user">
+            <span class="profile-menu-user-label">Signed in as</span>
+            <strong id="profile-username" class="profile-menu-username"></strong>
+          </div>
+          <div class="profile-menu-divider"></div>
           <div class="profile-menu-row">
             <span class="profile-menu-label">Dark mode</span>
             <button
@@ -49,6 +116,8 @@
               <span class="theme-switch-thumb"></span>
             </button>
           </div>
+          <div class="profile-menu-divider"></div>
+          <button type="button" id="logout-btn" class="profile-menu-logout" role="menuitem">Log out</button>
         </div>
       </div>
     </div>
@@ -263,6 +332,7 @@
     <button type="button" class="bottom-nav-btn" data-page="schedule">Schedule</button>
     <button type="button" class="bottom-nav-btn" data-page="habits">Habits</button>
   </nav>
+  </div>
 
   <!-- Schedule Item Edit Modal -->
   <dialog id="schedule-modal" class="modal-dialog" aria-labelledby="sched-modal-title">

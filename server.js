@@ -3,6 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const dbHandler = require('./api/db');
+const authHandler = require('./api/auth');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = __dirname;
@@ -19,6 +20,10 @@ const MIME_TYPES = {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
+
+  if (url.pathname === '/api/auth') {
+    return authHandler(req, res);
+  }
 
   if (url.pathname === '/api/db') {
     return dbHandler(req, res);

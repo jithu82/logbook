@@ -1,4 +1,5 @@
 const API_URL = '/api/db';
+const AUTH_URL = '/api/auth';
 const DRAFT_KEY = 'current';
 const THEME_KEY = 'theme';
 const SESSION_CATEGORIES_KEY = 'sessionCategories';
@@ -126,6 +127,7 @@ async function ensureMigrated() {
       if (legacyData) {
         const response = await fetch(API_URL, {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ type: 'migrate', data: legacyData }),
         });
@@ -143,15 +145,58 @@ async function ensureMigrated() {
   await migrationPromise;
 }
 
+async function authRequest(options = {}) {
+  const response = await fetch(AUTH_URL, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || `Request failed (${response.status})`);
+  }
+  return data;
+}
+
+export async function getCurrentUser() {
+  const data = await authRequest({ method: 'GET' });
+  return data.user || null;
+}
+
+export async function registerAccount({ username, password, confirmPassword }) {
+  return authRequest({
+    method: 'POST',
+    body: JSON.stringify({ action: 'register', username, password, confirmPassword }),
+  });
+}
+
+export async function loginAccount({ username, password }) {
+  return authRequest({
+    method: 'POST',
+    body: JSON.stringify({ action: 'login', username, password }),
+  });
+}
+
+export async function logoutAccount() {
+  return authRequest({
+    method: 'POST',
+    body: JSON.stringify({ action: 'logout' }),
+  });
+}
+
 async function apiRequest(url, options = {}) {
   await ensureMigrated();
 
   const response = await fetch(url, {
+    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
   });
 
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    window.dispatchEvent(new CustomEvent('logbook:unauthorized'));
+  }
   if (!response.ok) {
     throw new Error(data.error || `Request failed (${response.status})`);
   }
