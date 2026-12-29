@@ -1,6 +1,7 @@
 import {
   clearDraft,
   getAllGoals,
+  getAllProjects,
   getDraft,
   getSessionCategories,
   saveDraft,
@@ -35,6 +36,8 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
   const categorySelect = document.getElementById('session-category');
   const goalField = document.getElementById('session-goal-field');
   const goalSelect = document.getElementById('session-goal');
+  const projectField = document.getElementById('session-project-field');
+  const projectSelect = document.getElementById('session-project');
   const editCatBtn = document.getElementById('edit-session-categories-btn');
   const catEditorPanel = document.getElementById('session-categories-editor');
   const closeCatEditorBtn = document.getElementById('close-cat-editor-btn');
@@ -63,11 +66,22 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
     return typeof value === 'string' && value.trim().toLowerCase() === 'goals';
   }
 
-  function syncGoalFieldVisibility() {
+  function isProjectsCategory(value) {
+    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return normalized === 'projects' || normalized === 'project';
+  }
+
+  function syncCategoryDependentFields() {
     const showGoal = isGoalsCategory(categorySelect.value);
     goalField.hidden = !showGoal;
     if (!showGoal) {
       goalSelect.value = '';
+    }
+
+    const showProject = isProjectsCategory(categorySelect.value);
+    projectField.hidden = !showProject;
+    if (!showProject) {
+      projectSelect.value = '';
     }
   }
 
@@ -92,7 +106,7 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
       opt.selected = true;
       categorySelect.appendChild(opt);
     }
-    syncGoalFieldVisibility();
+    syncCategoryDependentFields();
   }
 
   async function renderCategoryEditor() {
@@ -177,6 +191,18 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
     }
   }
 
+  async function populateProjectOptions(selectedProjectId = '') {
+    const projects = await getAllProjects();
+    projectSelect.innerHTML = '<option value="">None</option>';
+    for (const p of projects) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name;
+      if (p.id === selectedProjectId) opt.selected = true;
+      projectSelect.appendChild(opt);
+    }
+  }
+
   function updateRunningControls(mode) {
     if (mode === 'break') {
       statusPill.innerHTML = '<span class="live-dot is-break" aria-hidden="true"></span>On break';
@@ -258,8 +284,11 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
     catEditorPanel.hidden = true;
     newCatInput.value = '';
     await populateCategoryOptions(currentDraft.category || '');
-    await populateGoalOptions(currentDraft.goalId || '');
-    syncGoalFieldVisibility();
+    await Promise.all([
+      populateGoalOptions(currentDraft.goalId || ''),
+      populateProjectOptions(currentDraft.projectId || ''),
+    ]);
+    syncCategoryDependentFields();
 
     if (!saveModal.open) {
       saveModal.showModal();
@@ -317,6 +346,7 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
       name: '',
       category: '',
       goalId: '',
+      projectId: '',
       description: '',
     };
     await saveDraft(draft);
@@ -342,6 +372,7 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
       name: nameInput.value,
       category,
       goalId: isGoalsCategory(category) ? goalSelect.value : '',
+      projectId: isProjectsCategory(category) ? projectSelect.value : '',
       description: descInput.value,
     };
     await saveDraft(currentDraft);
@@ -355,7 +386,7 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
   });
 
   categorySelect.addEventListener('change', () => {
-    syncGoalFieldVisibility();
+    syncCategoryDependentFields();
     persistFormInputs();
   });
 
@@ -384,6 +415,10 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
     persistFormInputs();
   });
 
+  projectSelect.addEventListener('change', () => {
+    persistFormInputs();
+  });
+
   descInput.addEventListener('input', () => {
     persistFormInputs();
   });
@@ -405,6 +440,7 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
       name,
       category,
       goalId: isGoalsCategory(category) ? (goalSelect.value || '') : '',
+      projectId: isProjectsCategory(category) ? (projectSelect.value || '') : '',
       description: descInput.value.trim(),
       startTime: currentDraft.startTime,
       endTime: currentDraft.endTime,
@@ -445,5 +481,9 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
     }
   }
 
-  return { restore, refreshGoals: () => populateGoalOptions(goalSelect.value) };
+  return {
+    restore,
+    refreshGoals: () => populateGoalOptions(goalSelect.value),
+    refreshProjects: () => populateProjectOptions(projectSelect.value),
+  };
 }

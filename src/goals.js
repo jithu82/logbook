@@ -4,11 +4,13 @@ import {
   getAllCategories,
   getAllGoals,
   getAllNotes,
+  getAllProjects,
   getAllSessions,
   getAllTodos,
   saveCategory,
   saveGoal,
   saveNote,
+  saveProject,
   saveTodo,
   toggleGoalCurrent,
 } from './db.js?v=11';
@@ -16,11 +18,14 @@ import { formatDuration } from './time.js?v=11';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
-export function initDashboard({ onGoalsChanged }) {
+export function initDashboard({ onGoalsChanged, onProjectsChanged }) {
   const goalsTree = document.getElementById('goals-tree');
+  const projectsList = document.getElementById('projects-list');
   const addGoalBtn = document.getElementById('add-goal-btn');
   const addCategoryBtn = document.getElementById('add-category-btn');
+  const addProjectBtn = document.getElementById('add-project-btn');
   const sidebarAddCategoryBtn = document.getElementById('sidebar-add-category-btn');
+  const sidebarAddProjectBtn = document.getElementById('sidebar-add-project-btn');
 
   const expandedCategoryIds = new Set();
 
@@ -63,6 +68,14 @@ export function initDashboard({ onGoalsChanged }) {
   const goalCurrentInput = document.getElementById('goal-current-input');
   const goalCloseBtn = document.getElementById('goal-close-btn');
   const goalCancelBtn = document.getElementById('goal-cancel-btn');
+
+  // Project Modal
+  const projectModal = document.getElementById('project-modal');
+  const projectForm = document.getElementById('project-form');
+  const projectNameInput = document.getElementById('project-name-input');
+  const projectNameError = document.getElementById('project-name-error');
+  const projectCloseBtn = document.getElementById('project-close-btn');
+  const projectCancelBtn = document.getElementById('project-cancel-btn');
 
   function openCategoryModal() {
     catNameInput.value = '';
@@ -170,6 +183,44 @@ export function initDashboard({ onGoalsChanged }) {
     closeGoalModal();
     await render();
     onGoalsChanged();
+  });
+
+  function openProjectModal() {
+    projectNameInput.value = '';
+    projectNameError.hidden = true;
+    projectModal.showModal();
+    projectNameInput.focus();
+  }
+
+  function closeProjectModal() {
+    if (projectModal.open) projectModal.close();
+  }
+
+  addProjectBtn.addEventListener('click', openProjectModal);
+  sidebarAddProjectBtn.addEventListener('click', openProjectModal);
+  projectCloseBtn.addEventListener('click', closeProjectModal);
+  projectCancelBtn.addEventListener('click', closeProjectModal);
+  projectModal.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    closeProjectModal();
+  });
+
+  projectForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = projectNameInput.value.trim();
+    if (!name) {
+      projectNameError.hidden = false;
+      projectNameInput.focus();
+      return;
+    }
+    await saveProject({
+      id: crypto.randomUUID(),
+      name,
+      createdAt: Date.now(),
+    });
+    closeProjectModal();
+    await renderProjectsList();
+    if (onProjectsChanged) onProjectsChanged();
   });
 
   todoForm.addEventListener('submit', async (e) => {
@@ -639,8 +690,33 @@ export function initDashboard({ onGoalsChanged }) {
     }
   }
 
+  async function renderProjectsList() {
+    const projects = await getAllProjects();
+    projectsList.innerHTML = '';
+
+    if (projects.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'sidebar-empty';
+      empty.textContent = 'Add a project below.';
+      projectsList.appendChild(empty);
+      return;
+    }
+
+    for (const project of projects) {
+      const item = document.createElement('div');
+      item.className = 'project-item';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'project-item-name';
+      nameSpan.textContent = project.name;
+
+      item.appendChild(nameSpan);
+      projectsList.appendChild(item);
+    }
+  }
+
   async function render() {
-    await Promise.all([renderGoalsTree(), renderStats(), renderTodos()]);
+    await Promise.all([renderGoalsTree(), renderProjectsList(), renderStats(), renderTodos()]);
   }
 
   return { render, renderStats, closeNoteEditor };

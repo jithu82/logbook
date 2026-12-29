@@ -10,6 +10,7 @@ const ALLOWED_TABLES = new Set([
   'sessions',
   'categories',
   'goals',
+  'projects',
   'todos',
   'habits',
   'habit_events',

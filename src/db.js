@@ -320,6 +320,16 @@ export async function toggleGoalCurrent(id) {
   });
 }
 
+/* Projects */
+export async function getAllProjects() {
+  const items = await getCollection('projects');
+  return items.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function saveProject(project) {
+  await saveCollectionItem('projects', project);
+}
+
 /* Todos */
 export async function getAllTodos() {
   const items = await getCollection('todos');

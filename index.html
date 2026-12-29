@@ -128,18 +128,30 @@
     <section id="view-home" class="page sessions-layout" aria-labelledby="home-heading">
       <h1 id="home-heading" class="visually-hidden">Home</h1>
 
-      <!-- Left: Goals Sidebar -->
-      <aside class="goals-sidebar" aria-label="Goals">
-        <div class="sidebar-header">
-          <h2 class="sidebar-title">Goals</h2>
-          <button type="button" id="sidebar-add-category-btn" class="sidebar-header-add-btn" title="Add category" aria-label="Add category">+</button>
+      <!-- Left: Goals & Projects Sidebar -->
+      <aside class="goals-sidebar" aria-label="Goals and projects">
+        <div class="sidebar-section sidebar-section-goals">
+          <div class="sidebar-header">
+            <h2 class="sidebar-title">Goals</h2>
+            <button type="button" id="sidebar-add-category-btn" class="sidebar-header-add-btn" title="Add category" aria-label="Add category">+</button>
+          </div>
+
+          <div id="goals-tree" class="goals-tree"></div>
         </div>
 
-        <div id="goals-tree" class="goals-tree"></div>
+        <div class="sidebar-section sidebar-section-projects">
+          <div class="sidebar-header">
+            <h2 class="sidebar-title">Projects</h2>
+            <button type="button" id="sidebar-add-project-btn" class="sidebar-header-add-btn" title="Add project" aria-label="Add project">+</button>
+          </div>
+
+          <div id="projects-list" class="projects-list"></div>
+        </div>
 
         <div class="sidebar-footer">
           <button type="button" id="add-goal-btn" class="sidebar-action-btn">+ Add goal</button>
           <button type="button" id="add-category-btn" class="sidebar-action-btn">+ Add category</button>
+          <button type="button" id="add-project-btn" class="sidebar-action-btn">+ Add project</button>
         </div>
       </aside>
 
@@ -425,6 +437,13 @@
         </select>
       </div>
 
+      <div class="field" id="session-project-field" hidden>
+        <label for="session-project">Project</label>
+        <select id="session-project" name="projectId">
+          <option value="">None</option>
+        </select>
+      </div>
+
       <div class="field">
         <label for="session-description">Description</label>
         <textarea id="session-description" name="description" rows="3" placeholder="Optional notes about what you did"></textarea>
@@ -497,6 +516,25 @@
       </label>
       <div class="modal-actions">
         <button type="button" id="goal-cancel-btn" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Add</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add Project Modal -->
+  <dialog id="project-modal" class="modal-dialog" aria-labelledby="project-modal-title">
+    <form id="project-form" class="modal-box" novalidate>
+      <div class="modal-header">
+        <h2 id="project-modal-title" class="modal-title">Add project</h2>
+        <button type="button" id="project-close-btn" class="btn btn-ghost btn-sm" aria-label="Close">&times;</button>
+      </div>
+      <div class="field">
+        <label for="project-name-input">Project name <span class="required">*</span></label>
+        <input type="text" id="project-name-input" required autocomplete="off" placeholder="e.g. Portfolio website" />
+        <p id="project-name-error" class="field-error" hidden>Please enter a project name.</p>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="project-cancel-btn" class="btn btn-secondary">Cancel</button>
         <button type="submit" class="btn btn-primary">Add</button>
       </div>
     </form>

@@ -127,6 +127,9 @@ dashboard = initDashboard({
   onGoalsChanged: () => {
     sessionsPage.refreshGoals();
   },
+  onProjectsChanged: () => {
+    sessionsPage.refreshProjects();
+  },
 });
 
 habitsPage = initHabitsPage({
