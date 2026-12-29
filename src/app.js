@@ -124,6 +124,7 @@ const sessionsPage = initSessionsPage({
 });
 
 dashboard = initDashboard({
+  confirmAction,
   onGoalsChanged: () => {
     sessionsPage.refreshGoals();
   },

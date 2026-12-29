@@ -1,5 +1,7 @@
 import {
+  deleteGoal,
   deleteNote,
+  deleteProject,
   deleteTodo,
   getAllCategories,
   getAllGoals,
@@ -18,7 +20,7 @@ import { formatDuration } from './time.js?v=11';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
-export function initDashboard({ onGoalsChanged, onProjectsChanged }) {
+export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged }) {
   const goalsTree = document.getElementById('goals-tree');
   const projectsList = document.getElementById('projects-list');
   const addGoalBtn = document.getElementById('add-goal-btn');
@@ -161,10 +163,20 @@ export function initDashboard({ onGoalsChanged, onProjectsChanged }) {
     e.preventDefault();
     const name = goalNameInput.value.trim();
     if (!name) {
+      goalNameError.textContent = 'Please enter a goal name.';
       goalNameError.hidden = false;
       goalNameInput.focus();
       return;
     }
+
+    const existingGoals = await getAllGoals();
+    if (existingGoals.some((g) => g.name.trim().toLowerCase() === name.toLowerCase())) {
+      goalNameError.textContent = 'A goal with this name already exists.';
+      goalNameError.hidden = false;
+      goalNameInput.focus();
+      return;
+    }
+
     const checkedBoxes = goalCategoriesList.querySelectorAll('input[type="checkbox"]:checked');
     const categoryIds = Array.from(checkedBoxes).map((cb) => cb.value);
 
@@ -209,10 +221,20 @@ export function initDashboard({ onGoalsChanged, onProjectsChanged }) {
     e.preventDefault();
     const name = projectNameInput.value.trim();
     if (!name) {
+      projectNameError.textContent = 'Please enter a project name.';
       projectNameError.hidden = false;
       projectNameInput.focus();
       return;
     }
+
+    const existingProjects = await getAllProjects();
+    if (existingProjects.some((p) => p.name.trim().toLowerCase() === name.toLowerCase())) {
+      projectNameError.textContent = 'A project with this name already exists.';
+      projectNameError.hidden = false;
+      projectNameInput.focus();
+      return;
+    }
+
     await saveProject({
       id: crypto.randomUUID(),
       name,
@@ -419,7 +441,13 @@ export function initDashboard({ onGoalsChanged, onProjectsChanged }) {
       const goals = await getAllGoals();
       const g = goals.find((item) => item.id === top.id);
       if (!g) return;
-      const newName = noteTitleInput.value.trim() || g.name;
+      const candidateName = noteTitleInput.value.trim();
+      const isDuplicate =
+        candidateName &&
+        goals.some(
+          (item) => item.id !== g.id && item.name.trim().toLowerCase() === candidateName.toLowerCase()
+        );
+      const newName = !candidateName || isDuplicate ? g.name : candidateName;
       await saveGoal({ ...g, name: newName, content: noteBodyInput.value });
       await renderGoalsTree();
       await renderStats();
@@ -483,6 +511,9 @@ export function initDashboard({ onGoalsChanged, onProjectsChanged }) {
       nameSpan.className = 'goal-item-name';
       nameSpan.textContent = goal.name;
 
+      const actionsWrap = document.createElement('div');
+      actionsWrap.className = 'goal-item-actions';
+
       const pinBtn = document.createElement('button');
       pinBtn.type = 'button';
       pinBtn.className = 'goal-pin-btn';
@@ -499,8 +530,29 @@ export function initDashboard({ onGoalsChanged, onProjectsChanged }) {
         await render();
       });
 
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'sidebar-del-btn';
+      delBtn.textContent = '×';
+      delBtn.title = `Delete ${goal.name}`;
+      delBtn.setAttribute('aria-label', `Delete ${goal.name}`);
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const confirmed = confirmAction
+          ? await confirmAction(`Delete goal "${goal.name}"?`)
+          : true;
+        if (!confirmed) return;
+        await deleteGoal(goal.id);
+        if (noteStack.length > 0 && noteStack[0].kind === 'goal' && noteStack[0].id === goal.id) {
+          closeNoteEditor();
+        }
+        await render();
+        onGoalsChanged();
+      });
+
+      actionsWrap.append(pinBtn, delBtn);
       item.addEventListener('click', () => openGoalNote(goal.id));
-      item.append(nameSpan, pinBtn);
+      item.append(nameSpan, actionsWrap);
       return item;
     }
 
@@ -710,7 +762,23 @@ export function initDashboard({ onGoalsChanged, onProjectsChanged }) {
       nameSpan.className = 'project-item-name';
       nameSpan.textContent = project.name;
 
-      item.appendChild(nameSpan);
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'sidebar-del-btn';
+      delBtn.textContent = '×';
+      delBtn.title = `Delete ${project.name}`;
+      delBtn.setAttribute('aria-label', `Delete ${project.name}`);
+      delBtn.addEventListener('click', async () => {
+        const confirmed = confirmAction
+          ? await confirmAction(`Delete project "${project.name}"?`)
+          : true;
+        if (!confirmed) return;
+        await deleteProject(project.id);
+        await renderProjectsList();
+        if (onProjectsChanged) onProjectsChanged();
+      });
+
+      item.append(nameSpan, delBtn);
       projectsList.appendChild(item);
     }
   }

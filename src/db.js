@@ -313,6 +313,10 @@ export async function saveGoal(goal) {
   await saveCollectionItem('goals', goal);
 }
 
+export async function deleteGoal(id) {
+  await deleteCollectionItem('goals', id);
+}
+
 export async function toggleGoalCurrent(id) {
   await apiRequest(API_URL, {
     method: 'PATCH',
@@ -328,6 +332,10 @@ export async function getAllProjects() {
 
 export async function saveProject(project) {
   await saveCollectionItem('projects', project);
+}
+
+export async function deleteProject(id) {
+  await deleteCollectionItem('projects', id);
 }
 
 /* Todos */

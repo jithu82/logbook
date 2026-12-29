@@ -295,6 +295,8 @@ body {
 .project-item {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
   padding: 0.28rem 0.45rem;
   border-radius: 6px;
   font-size: 0.85rem;
@@ -302,10 +304,51 @@ body {
   cursor: default;
 }
 
+.project-item:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
 .project-item-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.goal-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex-shrink: 0;
+}
+
+.sidebar-del-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 0.95rem;
+  line-height: 1;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.goal-item:hover .sidebar-del-btn,
+.project-item:hover .sidebar-del-btn,
+.sidebar-del-btn:focus-visible {
+  opacity: 1;
+}
+
+.sidebar-del-btn:hover {
+  background: var(--surface-active);
+  color: var(--danger, #e11d48);
 }
 
 .sidebar-empty {
