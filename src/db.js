@@ -37,6 +37,60 @@ const LEGACY_DBS = [
 
 let migrationPromise = null;
 
+const cache = (globalThis.__logbookDbCache ??= {
+  kv: new Map(),
+  collections: new Map(),
+  inflightReads: new Map(),
+  writeQueues: new Map(),
+  bootstrapped: false,
+  bootstrapPromise: null,
+});
+
+export function clearCache() {
+  cache.kv.clear();
+  cache.collections.clear();
+  cache.inflightReads.clear();
+  cache.bootstrapped = false;
+  cache.bootstrapPromise = null;
+}
+
+function enqueueWrite(queueKey, taskFn) {
+  const prev = cache.writeQueues.get(queueKey) || Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(() => taskFn())
+    .catch((err) => {
+      console.error(`Sync error (${queueKey}):`, err);
+    })
+    .finally(() => {
+      if (cache.writeQueues.get(queueKey) === next) {
+        cache.writeQueues.delete(queueKey);
+      }
+    });
+  cache.writeQueues.set(queueKey, next);
+}
+
+export async function preloadAllData() {
+  if (cache.bootstrapped) return;
+  if (!cache.bootstrapPromise) {
+    cache.bootstrapPromise = (async () => {
+      const data = await apiRequest(`${API_URL}?type=bootstrap`);
+      const kv = data.kv || {};
+      for (const [k, v] of Object.entries(kv)) {
+        cache.kv.set(k, v);
+      }
+      const collections = data.collections || {};
+      for (const [table, items] of Object.entries(collections)) {
+        cache.collections.set(table, Array.isArray(items) ? items : []);
+      }
+      cache.bootstrapped = true;
+    })().finally(() => {
+      cache.bootstrapPromise = null;
+    });
+  }
+  await cache.bootstrapPromise;
+}
+
 function readAllFromStore(db, storeName) {
   return new Promise((resolve) => {
     if (!db.objectStoreNames.contains(storeName)) {
@@ -178,6 +232,7 @@ export async function loginAccount({ username, password }) {
 }
 
 export async function logoutAccount() {
+  clearCache();
   return authRequest({
     method: 'POST',
     body: JSON.stringify({ action: 'logout' }),
@@ -204,39 +259,106 @@ async function apiRequest(url, options = {}) {
 }
 
 async function getKV(key) {
-  const data = await apiRequest(`${API_URL}?type=kv&key=${encodeURIComponent(key)}`);
-  return data.value ?? null;
+  if (cache.kv.has(key)) return cache.kv.get(key);
+  if (cache.bootstrapped) return null;
+  if (cache.bootstrapPromise) {
+    await cache.bootstrapPromise;
+    return cache.kv.has(key) ? cache.kv.get(key) : null;
+  }
+
+  const readKey = `kv:${key}`;
+  if (!cache.inflightReads.has(readKey)) {
+    const p = apiRequest(`${API_URL}?type=kv&key=${encodeURIComponent(key)}`)
+      .then((data) => {
+        const val = data.value ?? null;
+        cache.kv.set(key, val);
+        return val;
+      })
+      .finally(() => cache.inflightReads.delete(readKey));
+    cache.inflightReads.set(readKey, p);
+  }
+  return cache.inflightReads.get(readKey);
 }
 
 async function putKV(key, value) {
-  await apiRequest(API_URL, {
-    method: 'PUT',
-    body: JSON.stringify({ type: 'kv', key, value }),
-  });
+  cache.kv.set(key, value ?? null);
+  enqueueWrite(`kv:${key}`, () =>
+    apiRequest(API_URL, {
+      method: 'PUT',
+      body: JSON.stringify({ type: 'kv', key, value }),
+    })
+  );
 }
 
 async function deleteKV(key) {
-  await apiRequest(`${API_URL}?type=kv&key=${encodeURIComponent(key)}`, {
-    method: 'DELETE',
-  });
+  cache.kv.set(key, null);
+  enqueueWrite(`kv:${key}`, () =>
+    apiRequest(`${API_URL}?type=kv&key=${encodeURIComponent(key)}`, {
+      method: 'DELETE',
+    })
+  );
 }
 
 async function getCollection(table) {
-  const data = await apiRequest(`${API_URL}?type=collection&table=${encodeURIComponent(table)}`);
-  return Array.isArray(data.items) ? data.items : [];
+  if (cache.collections.has(table)) {
+    return [...cache.collections.get(table)];
+  }
+  if (cache.bootstrapPromise) {
+    await cache.bootstrapPromise;
+    if (cache.collections.has(table)) {
+      return [...cache.collections.get(table)];
+    }
+  }
+
+  const readKey = `col:${table}`;
+  if (!cache.inflightReads.has(readKey)) {
+    const p = apiRequest(`${API_URL}?type=collection&table=${encodeURIComponent(table)}`)
+      .then((data) => {
+        const items = Array.isArray(data.items) ? data.items : [];
+        cache.collections.set(table, items);
+        return items;
+      })
+      .finally(() => cache.inflightReads.delete(readKey));
+    cache.inflightReads.set(readKey, p);
+  }
+  const items = await cache.inflightReads.get(readKey);
+  return [...items];
 }
 
 async function saveCollectionItem(table, item) {
-  await apiRequest(API_URL, {
-    method: 'PUT',
-    body: JSON.stringify({ type: 'collection', table, item }),
-  });
+  const existing = cache.collections.get(table) || [];
+  const idStr = String(item.id);
+  const idx = existing.findIndex((entry) => String(entry.id) === idStr);
+  const next = [...existing];
+  if (idx >= 0) {
+    next[idx] = item;
+  } else {
+    next.push(item);
+  }
+  cache.collections.set(table, next);
+
+  enqueueWrite(`col:${table}:${idStr}`, () =>
+    apiRequest(API_URL, {
+      method: 'PUT',
+      body: JSON.stringify({ type: 'collection', table, item }),
+    })
+  );
 }
 
 async function deleteCollectionItem(table, id) {
-  await apiRequest(
-    `${API_URL}?type=collection&table=${encodeURIComponent(table)}&id=${encodeURIComponent(id)}`,
-    { method: 'DELETE' }
+  const idStr = String(id);
+  if (cache.collections.has(table)) {
+    cache.collections.set(
+      table,
+      cache.collections.get(table).filter((entry) => String(entry.id) !== idStr)
+    );
+  }
+
+  enqueueWrite(`col:${table}:${idStr}`, () =>
+    apiRequest(
+      `${API_URL}?type=collection&table=${encodeURIComponent(table)}&id=${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    )
   );
 }
 
@@ -283,10 +405,30 @@ export async function saveSession(session) {
 }
 
 export async function updateSession(id, updates) {
-  await apiRequest(API_URL, {
-    method: 'PATCH',
-    body: JSON.stringify({ type: 'session', id, updates }),
-  });
+  const idStr = String(id);
+  if (cache.collections.has('sessions')) {
+    cache.collections.set(
+      'sessions',
+      cache.collections.get('sessions').map((s) =>
+        String(s.id) === idStr
+          ? {
+              ...s,
+              name: updates.name,
+              description: updates.description,
+              startTime: typeof updates.startTime === 'number' ? updates.startTime : s.startTime,
+              endTime: typeof updates.endTime === 'number' ? updates.endTime : s.endTime,
+            }
+          : s
+      )
+    );
+  }
+
+  enqueueWrite(`col:sessions:${idStr}`, () =>
+    apiRequest(API_URL, {
+      method: 'PATCH',
+      body: JSON.stringify({ type: 'session', id, updates }),
+    })
+  );
 }
 
 export async function deleteSession(id) {
@@ -318,10 +460,22 @@ export async function deleteGoal(id) {
 }
 
 export async function toggleGoalCurrent(id) {
-  await apiRequest(API_URL, {
-    method: 'PATCH',
-    body: JSON.stringify({ type: 'toggleGoalCurrent', id }),
-  });
+  const idStr = String(id);
+  if (cache.collections.has('goals')) {
+    cache.collections.set(
+      'goals',
+      cache.collections
+        .get('goals')
+        .map((g) => (String(g.id) === idStr ? { ...g, isCurrent: !g.isCurrent } : g))
+    );
+  }
+
+  enqueueWrite(`col:goals:${idStr}`, () =>
+    apiRequest(API_URL, {
+      method: 'PATCH',
+      body: JSON.stringify({ type: 'toggleGoalCurrent', id }),
+    })
+  );
 }
 
 /* Projects */

@@ -80,6 +80,28 @@ module.exports = async function handler(req, res) {
     const userId = user.id;
 
     if (req.method === 'GET') {
+      if (query.type === 'bootstrap') {
+        const tables = Array.from(ALLOWED_TABLES);
+        const [kvRes, ...tableResults] = await Promise.all([
+          db.query('SELECT key, value FROM kv_store WHERE user_id = $1', [userId]),
+          ...tables.map((table) =>
+            db.query(`SELECT data FROM ${table} WHERE user_id = $1`, [userId])
+          ),
+        ]);
+
+        const kv = {};
+        for (const row of kvRes.rows) {
+          kv[row.key] = row.value;
+        }
+
+        const collections = {};
+        tables.forEach((table, idx) => {
+          collections[table] = tableResults[idx].rows.map((r) => r.data);
+        });
+
+        return sendJson(res, 200, { kv, collections });
+      }
+
       if (query.type === 'kv') {
         const key = String(query.key || '');
         if (!key) return sendJson(res, 400, { error: 'Missing key' });

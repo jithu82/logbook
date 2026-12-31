@@ -106,6 +106,9 @@ export function initCalendarPage({ confirmAction, pickTime }) {
 
     const timeParts = [`${formatDateHeading(new Date(session.startTime))} • ${formatTime(session.startTime)} – ${formatTime(session.endTime)} (${duration})`];
     if (session.category) timeParts.push(`Category: ${session.category}`);
+    if (Array.isArray(session.variables) && session.variables.length > 0) {
+      timeParts.push(`Variables: ${session.variables.join(', ')}`);
+    }
     if (breakMs > 0) timeParts.push(`Break: ${formatDuration(breakMs)}`);
     if (interMs > 0) timeParts.push(`Interruption: ${formatDuration(interMs)}`);
     modalTime.textContent = timeParts.join(' · ');

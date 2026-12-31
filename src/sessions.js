@@ -38,6 +38,8 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
   const goalSelect = document.getElementById('session-goal');
   const projectField = document.getElementById('session-project-field');
   const projectSelect = document.getElementById('session-project');
+  const variablesField = document.getElementById('session-variables-field');
+  const variablesList = document.getElementById('session-variables-list');
   const editCatBtn = document.getElementById('edit-session-categories-btn');
   const catEditorPanel = document.getElementById('session-categories-editor');
   const closeCatEditorBtn = document.getElementById('close-cat-editor-btn');
@@ -49,6 +51,8 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
 
   let currentDraft = null;
   let timerInterval = null;
+  let goalsCache = [];
+  let projectsCache = [];
 
   function stopTimerLoop() {
     if (timerInterval !== null) {
@@ -71,7 +75,48 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
     return normalized === 'projects' || normalized === 'project';
   }
 
-  function syncCategoryDependentFields() {
+  function getSelectedVariables() {
+    return Array.from(variablesList.querySelectorAll('input[type="checkbox"]:checked')).map(
+      (cb) => cb.value
+    );
+  }
+
+  function renderVariablesOptions(selectedVars = []) {
+    let vars = [];
+    if (isGoalsCategory(categorySelect.value) && goalSelect.value) {
+      const goal = goalsCache.find((g) => g.id === goalSelect.value);
+      vars = Array.isArray(goal?.variables) ? goal.variables : [];
+    } else if (isProjectsCategory(categorySelect.value) && projectSelect.value) {
+      const project = projectsCache.find((p) => p.id === projectSelect.value);
+      vars = Array.isArray(project?.variables) ? project.variables : [];
+    }
+
+    variablesList.innerHTML = '';
+    if (vars.length === 0) {
+      variablesField.hidden = true;
+      return;
+    }
+
+    variablesField.hidden = false;
+    const selectedSet = new Set(Array.isArray(selectedVars) ? selectedVars : []);
+    for (const variable of vars) {
+      const label = document.createElement('label');
+      label.className = 'checkbox-row session-variable-chip';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = variable;
+      cb.checked = selectedSet.has(variable);
+      cb.addEventListener('change', () => {
+        persistFormInputs();
+      });
+      const span = document.createElement('span');
+      span.textContent = variable;
+      label.append(cb, span);
+      variablesList.appendChild(label);
+    }
+  }
+
+  function syncCategoryDependentFields(selectedVars = getSelectedVariables()) {
     const showGoal = isGoalsCategory(categorySelect.value);
     goalField.hidden = !showGoal;
     if (!showGoal) {
@@ -83,6 +128,8 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
     if (!showProject) {
       projectSelect.value = '';
     }
+
+    renderVariablesOptions(selectedVars);
   }
 
   async function populateCategoryOptions(selectedCategory = '') {
@@ -180,9 +227,9 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
   }
 
   async function populateGoalOptions(selectedGoalId = '') {
-    const goals = await getAllGoals();
+    goalsCache = await getAllGoals();
     goalSelect.innerHTML = '<option value="">None</option>';
-    for (const g of goals) {
+    for (const g of goalsCache) {
       const opt = document.createElement('option');
       opt.value = g.id;
       opt.textContent = g.name;
@@ -192,9 +239,9 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
   }
 
   async function populateProjectOptions(selectedProjectId = '') {
-    const projects = await getAllProjects();
+    projectsCache = await getAllProjects();
     projectSelect.innerHTML = '<option value="">None</option>';
-    for (const p of projects) {
+    for (const p of projectsCache) {
       const opt = document.createElement('option');
       opt.value = p.id;
       opt.textContent = p.name;
@@ -288,7 +335,7 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
       populateGoalOptions(currentDraft.goalId || ''),
       populateProjectOptions(currentDraft.projectId || ''),
     ]);
-    syncCategoryDependentFields();
+    syncCategoryDependentFields(currentDraft.variables || []);
 
     if (!saveModal.open) {
       saveModal.showModal();
@@ -347,6 +394,7 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
       category: '',
       goalId: '',
       projectId: '',
+      variables: [],
       description: '',
     };
     await saveDraft(draft);
@@ -373,6 +421,8 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
       category,
       goalId: isGoalsCategory(category) ? goalSelect.value : '',
       projectId: isProjectsCategory(category) ? projectSelect.value : '',
+      variables:
+        isGoalsCategory(category) || isProjectsCategory(category) ? getSelectedVariables() : [],
       description: descInput.value,
     };
     await saveDraft(currentDraft);
@@ -412,10 +462,12 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
   });
 
   goalSelect.addEventListener('change', () => {
+    renderVariablesOptions([]);
     persistFormInputs();
   });
 
   projectSelect.addEventListener('change', () => {
+    renderVariablesOptions([]);
     persistFormInputs();
   });
 
@@ -441,6 +493,8 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
       category,
       goalId: isGoalsCategory(category) ? (goalSelect.value || '') : '',
       projectId: isProjectsCategory(category) ? (projectSelect.value || '') : '',
+      variables:
+        isGoalsCategory(category) || isProjectsCategory(category) ? getSelectedVariables() : [],
       description: descInput.value.trim(),
       startTime: currentDraft.startTime,
       endTime: currentDraft.endTime,
@@ -483,7 +537,15 @@ export function initSessionsPage({ confirmAction, onSessionsChanged }) {
 
   return {
     restore,
-    refreshGoals: () => populateGoalOptions(goalSelect.value),
-    refreshProjects: () => populateProjectOptions(projectSelect.value),
+    refreshGoals: async () => {
+      const selected = getSelectedVariables();
+      await populateGoalOptions(goalSelect.value);
+      renderVariablesOptions(selected);
+    },
+    refreshProjects: async () => {
+      const selected = getSelectedVariables();
+      await populateProjectOptions(projectSelect.value);
+      renderVariablesOptions(selected);
+    },
   };
 }

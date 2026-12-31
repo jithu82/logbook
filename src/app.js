@@ -1,9 +1,11 @@
 import { initCalendarPage } from './calendar.js?v=11';
 import {
+  clearCache,
   getCurrentUser,
   getThemePreference,
   loginAccount,
   logoutAccount,
+  preloadAllData,
   registerAccount,
   saveThemePreference,
 } from './db.js?v=11';
@@ -189,6 +191,7 @@ async function bootAuthenticatedApp(user) {
   authView.hidden = true;
   appShell.hidden = false;
 
+  await preloadAllData();
   const theme = await getThemePreference();
   applyTheme(theme);
   await Promise.all([sessionsPage.restore(), dashboard.render(), habitsPage.render()]);
@@ -317,6 +320,7 @@ logoutBtn.addEventListener('click', async () => {
 });
 
 window.addEventListener('logbook:unauthorized', () => {
+  clearCache();
   showAuthGate('login');
   showAuthFeedback('Your session has ended. Please sign in again.');
 });

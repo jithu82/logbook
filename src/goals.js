@@ -45,7 +45,12 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
   const goalSettingsBtn = document.getElementById('goal-settings-btn');
   const goalSettingsMenu = document.getElementById('goal-settings-menu');
   const goalSettingActive = document.getElementById('goal-setting-active');
+  const goalSettingActiveLabel = document.getElementById('goal-setting-active-label');
+  const goalSettingTestingRow = document.getElementById('goal-setting-testing-row');
   const goalSettingTesting = document.getElementById('goal-setting-testing');
+  const goalVariablesList = document.getElementById('goal-variables-list');
+  const goalVariableInput = document.getElementById('goal-variable-input');
+  const goalVariableAddBtn = document.getElementById('goal-variable-add-btn');
   const noteTitleInput = document.getElementById('note-title-input');
   const noteBodyInput = document.getElementById('note-body-input');
   const addSubnoteBtn = document.getElementById('add-subnote-btn');
@@ -187,6 +192,7 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
       categoryIds,
       isCurrent: goalCurrentInput.checked,
       requiresTesting: false,
+      variables: [],
       createdAt: Date.now(),
     });
     for (const cid of categoryIds) {
@@ -238,6 +244,9 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
     await saveProject({
       id: crypto.randomUUID(),
       name,
+      content: '',
+      isActive: false,
+      variables: [],
       createdAt: Date.now(),
     });
     closeProjectModal();
@@ -271,6 +280,7 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
     noteEditorView.hidden = true;
     dashboardCards.hidden = false;
     renderGoalsTree();
+    renderProjectsList();
   }
 
   noteBackHomeBtn.addEventListener('click', closeNoteEditor);
@@ -295,31 +305,138 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
     }
   });
 
-  async function updateCurrentGoalSetting(patch) {
-    if (noteStack.length === 0) return;
+  async function getTopEntity() {
+    if (noteStack.length === 0) return null;
     const top = noteStack[noteStack.length - 1];
-    if (top.kind !== 'goal') return;
-    const goals = await getAllGoals();
-    const g = goals.find((item) => item.id === top.id);
-    if (!g) return;
-    await saveGoal({ ...g, ...patch });
+    if (top.kind === 'goal') {
+      const goals = await getAllGoals();
+      const item = goals.find((g) => g.id === top.id);
+      return item ? { kind: 'goal', item } : null;
+    }
+    if (top.kind === 'project') {
+      const projects = await getAllProjects();
+      const item = projects.find((p) => p.id === top.id);
+      return item ? { kind: 'project', item } : null;
+    }
+    return null;
   }
 
+  async function updateCurrentEntitySetting(patch) {
+    const entity = await getTopEntity();
+    if (!entity) return null;
+    const updated = { ...entity.item, ...patch };
+    if (entity.kind === 'goal') {
+      await saveGoal(updated);
+    } else {
+      await saveProject(updated);
+    }
+    return { kind: entity.kind, item: updated };
+  }
+
+  function renderVariablesList(variables = []) {
+    const list = Array.isArray(variables) ? variables : [];
+    goalVariablesList.innerHTML = '';
+
+    if (list.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'goal-variable-empty';
+      empty.textContent = 'No variables defined.';
+      goalVariablesList.appendChild(empty);
+      return;
+    }
+
+    list.forEach((variable, idx) => {
+      const li = document.createElement('li');
+      li.className = 'goal-variable-item';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'goal-variable-name';
+      nameSpan.textContent = variable;
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'todo-del-btn';
+      delBtn.textContent = '×';
+      delBtn.title = `Remove ${variable}`;
+      delBtn.setAttribute('aria-label', `Remove ${variable}`);
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const entity = await getTopEntity();
+        if (!entity) return;
+        const currentVars = Array.isArray(entity.item.variables) ? [...entity.item.variables] : [];
+        currentVars.splice(idx, 1);
+        await updateCurrentEntitySetting({ variables: currentVars });
+        renderVariablesList(currentVars);
+        if (entity.kind === 'goal') onGoalsChanged();
+        else if (onProjectsChanged) onProjectsChanged();
+      });
+
+      li.append(nameSpan, delBtn);
+      goalVariablesList.appendChild(li);
+    });
+  }
+
+  async function addVariableToCurrentEntity() {
+    const name = goalVariableInput.value.trim();
+    if (!name) return;
+    const entity = await getTopEntity();
+    if (!entity) return;
+    const currentVars = Array.isArray(entity.item.variables) ? [...entity.item.variables] : [];
+    if (!currentVars.some((v) => v.toLowerCase() === name.toLowerCase())) {
+      currentVars.push(name);
+      await updateCurrentEntitySetting({ variables: currentVars });
+      if (entity.kind === 'goal') onGoalsChanged();
+      else if (onProjectsChanged) onProjectsChanged();
+    }
+    goalVariableInput.value = '';
+    renderVariablesList(currentVars);
+    goalVariableInput.focus();
+  }
+
+  goalVariableAddBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    addVariableToCurrentEntity();
+  });
+
+  goalVariableInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      addVariableToCurrentEntity();
+    }
+  });
+
   goalSettingActive.addEventListener('change', async () => {
-    await updateCurrentGoalSetting({ isCurrent: goalSettingActive.checked });
-    await renderGoalsTree();
-    await renderStats();
-    onGoalsChanged();
+    const entity = await getTopEntity();
+    if (!entity) return;
+    if (entity.kind === 'goal') {
+      await updateCurrentEntitySetting({ isCurrent: goalSettingActive.checked });
+      await renderGoalsTree();
+      await renderStats();
+      onGoalsChanged();
+    } else {
+      await updateCurrentEntitySetting({ isActive: goalSettingActive.checked });
+      await renderProjectsList();
+      if (onProjectsChanged) onProjectsChanged();
+    }
   });
 
   goalSettingTesting.addEventListener('change', async () => {
-    await updateCurrentGoalSetting({ requiresTesting: goalSettingTesting.checked });
+    await updateCurrentEntitySetting({ requiresTesting: goalSettingTesting.checked });
   });
 
   async function openGoalNote(goalId) {
     noteStack = [{ kind: 'goal', id: goalId }];
     await renderNoteEditor();
     await renderGoalsTree();
+    await renderProjectsList();
+  }
+
+  async function openProjectNote(projectId) {
+    noteStack = [{ kind: 'project', id: projectId }];
+    await renderNoteEditor();
+    await renderGoalsTree();
+    await renderProjectsList();
   }
 
   async function renderNoteEditor() {
@@ -329,14 +446,20 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
       return;
     }
 
-    const [goals, notes] = await Promise.all([getAllGoals(), getAllNotes()]);
+    const [goals, projects, notes] = await Promise.all([getAllGoals(), getAllProjects(), getAllNotes()]);
     const goalMap = new Map(goals.map((g) => [g.id, g]));
+    const projectMap = new Map(projects.map((p) => [p.id, p]));
     const noteMap = new Map(notes.map((n) => [n.id, n]));
 
     // Validate stack
     const validStack = [];
     for (const entry of noteStack) {
-      const obj = entry.kind === 'goal' ? goalMap.get(entry.id) : noteMap.get(entry.id);
+      const obj =
+        entry.kind === 'goal'
+          ? goalMap.get(entry.id)
+          : entry.kind === 'project'
+            ? projectMap.get(entry.id)
+            : noteMap.get(entry.id);
       if (!obj) break;
       validStack.push({ ...entry, obj });
     }
@@ -356,8 +479,23 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
     closeGoalSettingsMenu();
     if (current.kind === 'goal') {
       goalSettingsWrap.hidden = false;
+      goalSettingsBtn.setAttribute('aria-label', 'Goal settings');
+      goalSettingsBtn.title = 'Goal settings';
+      goalSettingActiveLabel.textContent = 'Active goal';
       goalSettingActive.checked = Boolean(current.obj.isCurrent);
+      goalSettingTestingRow.hidden = false;
       goalSettingTesting.checked = Boolean(current.obj.requiresTesting);
+      goalVariableInput.value = '';
+      renderVariablesList(current.obj.variables);
+    } else if (current.kind === 'project') {
+      goalSettingsWrap.hidden = false;
+      goalSettingsBtn.setAttribute('aria-label', 'Project settings');
+      goalSettingsBtn.title = 'Project settings';
+      goalSettingActiveLabel.textContent = 'Active project';
+      goalSettingActive.checked = Boolean(current.obj.isActive);
+      goalSettingTestingRow.hidden = true;
+      goalVariableInput.value = '';
+      renderVariablesList(current.obj.variables);
     } else {
       goalSettingsWrap.hidden = true;
     }
@@ -381,7 +519,10 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
       crumb.type = 'button';
       crumb.className = 'note-crumb-btn';
       if (idx === validStack.length - 1) crumb.classList.add('is-current');
-      crumb.textContent = entry.kind === 'goal' ? entry.obj.name : entry.obj.title || 'Untitled';
+      crumb.textContent =
+        entry.kind === 'goal' || entry.kind === 'project'
+          ? entry.obj.name
+          : entry.obj.title || 'Untitled';
       crumb.addEventListener('click', async () => {
         noteStack = noteStack.slice(0, idx + 1);
         await renderNoteEditor();
@@ -389,7 +530,10 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
       noteBreadcrumbs.appendChild(crumb);
     });
 
-    noteTitleInput.value = current.kind === 'goal' ? current.obj.name : current.obj.title || '';
+    noteTitleInput.value =
+      current.kind === 'goal' || current.kind === 'project'
+        ? current.obj.name
+        : current.obj.title || '';
     noteBodyInput.value = current.obj.content || '';
 
     // Sub-notes inside this note
@@ -452,6 +596,20 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
       await renderGoalsTree();
       await renderStats();
       onGoalsChanged();
+    } else if (top.kind === 'project') {
+      const projects = await getAllProjects();
+      const p = projects.find((item) => item.id === top.id);
+      if (!p) return;
+      const candidateName = noteTitleInput.value.trim();
+      const isDuplicate =
+        candidateName &&
+        projects.some(
+          (item) => item.id !== p.id && item.name.trim().toLowerCase() === candidateName.toLowerCase()
+        );
+      const newName = !candidateName || isDuplicate ? p.name : candidateName;
+      await saveProject({ ...p, name: newName, content: noteBodyInput.value });
+      await renderProjectsList();
+      if (onProjectsChanged) onProjectsChanged();
     } else {
       const notes = await getAllNotes();
       const n = notes.find((item) => item.id === top.id);
@@ -754,9 +912,12 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
       return;
     }
 
+    const activeProjectId = noteStack.length > 0 && noteStack[0].kind === 'project' ? noteStack[0].id : null;
+
     for (const project of projects) {
       const item = document.createElement('div');
       item.className = 'project-item';
+      if (project.id === activeProjectId) item.classList.add('is-open');
 
       const nameSpan = document.createElement('span');
       nameSpan.className = 'project-item-name';
@@ -768,16 +929,21 @@ export function initDashboard({ confirmAction, onGoalsChanged, onProjectsChanged
       delBtn.textContent = '×';
       delBtn.title = `Delete ${project.name}`;
       delBtn.setAttribute('aria-label', `Delete ${project.name}`);
-      delBtn.addEventListener('click', async () => {
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
         const confirmed = confirmAction
           ? await confirmAction(`Delete project "${project.name}"?`)
           : true;
         if (!confirmed) return;
         await deleteProject(project.id);
+        if (noteStack.length > 0 && noteStack[0].kind === 'project' && noteStack[0].id === project.id) {
+          closeNoteEditor();
+        }
         await renderProjectsList();
         if (onProjectsChanged) onProjectsChanged();
       });
 
+      item.addEventListener('click', () => openProjectNote(project.id));
       item.append(nameSpan, delBtn);
       projectsList.appendChild(item);
     }

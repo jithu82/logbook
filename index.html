@@ -203,15 +203,28 @@
                   aria-label="Goal settings"
                   title="Goal settings"
                 >⚙ Settings</button>
-                <div id="goal-settings-menu" class="goal-settings-dropdown" hidden role="menu" aria-label="Goal settings">
+                <div id="goal-settings-menu" class="goal-settings-dropdown" hidden role="menu" aria-label="Settings">
                   <label class="checkbox-row goal-setting-row">
                     <input type="checkbox" id="goal-setting-active" />
-                    <span>Active goal</span>
+                    <span id="goal-setting-active-label">Active goal</span>
                   </label>
-                  <label class="checkbox-row goal-setting-row">
+                  <label id="goal-setting-testing-row" class="checkbox-row goal-setting-row">
                     <input type="checkbox" id="goal-setting-testing" />
                     <span>Requires testing</span>
                   </label>
+                  <div class="goal-variables-section">
+                    <div class="goal-variables-title">Variables</div>
+                    <ul id="goal-variables-list" class="goal-variables-list"></ul>
+                    <div class="goal-variables-add">
+                      <input
+                        type="text"
+                        id="goal-variable-input"
+                        placeholder="Add variable..."
+                        autocomplete="off"
+                      />
+                      <button type="button" id="goal-variable-add-btn" class="btn btn-secondary btn-xs">Add</button>
+                    </div>
+                  </div>
                 </div>
               </div>
               <button type="button" id="note-back-home-btn" class="btn btn-ghost btn-sm">Close</button>
@@ -442,6 +455,11 @@
         <select id="session-project" name="projectId">
           <option value="">None</option>
         </select>
+      </div>
+
+      <div class="field" id="session-variables-field" hidden>
+        <label>Variables</label>
+        <div id="session-variables-list" class="session-variables-list"></div>
       </div>
 
       <div class="field">
